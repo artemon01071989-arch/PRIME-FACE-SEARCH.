@@ -1,0 +1,90 @@
+package ua.prime.facesearch
+
+import android.app.ActivityManager
+import android.content.Context
+import android.os.Build
+import android.os.Environment
+import android.os.StatFs
+import java.io.File
+
+/**
+ * System diagnostics data.
+ */
+data class DeviceDiagnostics(
+    val deviceModel: String,
+    val androidVersion: String,
+    val sdkInt: Int,
+    val totalRamMb: Long,
+    val availableRamMb: Long,
+    val usedRamMb: Long,
+    val freeStorageMb: Long,
+    val totalStorageMb: Long,
+    val thermalStatus: String,
+    val cpuInfo: String
+)
+
+/**
+ * App-level diagnostics.
+ */
+data class AppDiagnostics(
+    val yunetReady: Boolean,
+    val sfaceReady: Boolean,
+    val openCvAvailable: Boolean,
+    val indexedPhotoCount: Int,
+    val indexedFaceCount: Int,
+    val searchSourceCount: Int,
+    val errors: List<String>
+)
+
+/**
+ * Collects real device and app diagnostics. Does not fabricate unavailable metrics.
+ */
+object DiagnosticsManager {
+
+    fun collectDevice(context: Context): DeviceDiagnostics {
+        val am = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+        val memInfo = ActivityManager.MemoryInfo()
+        am.getMemoryInfo(memInfo)
+
+        val statFs = StatFs(Environment.getDataDirectory().path)
+        val totalStorage = statFs.totalBytes / (1024 * 1024)
+        val freeStorage = statFs.availableBytes / (1024 * 1024)
+
+        val thermalStatus = try {
+            val pm = context.getSystemService(Context.POWER_SERVICE) as android.os.PowerManager
+            "Thermal status: ${pm.currentThermalStatus}"
+        } catch (e: Exception) {
+            "Термальні дані недоступні на цьому пристрої"
+        }
+
+        return DeviceDiagnostics(
+            deviceModel = "${Build.MANUFACTURER} ${Build.MODEL}",
+            androidVersion = Build.VERSION.RELEASE,
+            sdkInt = Build.VERSION.SDK_INT,
+            totalRamMb = memInfo.totalMem / (1024 * 1024),
+            availableRamMb = memInfo.availMem / (1024 * 1024),
+            usedRamMb = (memInfo.totalMem - memInfo.availMem) / (1024 * 1024),
+            freeStorageMb = freeStorage,
+            totalStorageMb = totalStorage,
+            thermalStatus = thermalStatus,
+            cpuInfo = Build.HARDWARE
+        )
+    }
+
+    fun collectApp(context: Context, library: PhotoLibrary?): AppDiagnostics {
+        val modelStatus = FaceModelManager.status(context)
+        val errors = mutableListOf<String>()
+        if (!modelStatus.yunetReady) errors.add("YuNet модель відсутня")
+        if (!modelStatus.sfaceReady) errors.add("SFace модель відсутня")
+
+        return AppDiagnostics(
+            yunetReady = modelStatus.yunetReady,
+            sfaceReady = modelStatus.sfaceReady,
+            openCvAvailable = try { org.opencv.android.OpenCVLoader.initLocal() } catch (e: Exception) { false },
+            indexedPhotoCount = library?.indexedPhotos()?.size ?: 0,
+            indexedFaceCount = library?.photos?.sumOf { it.faceCount } ?: 0,
+            searchSourceCount = SearchAggregator.sources.size,
+            errors = errors
+        )
+    }
+}

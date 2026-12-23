@@ -54,6 +54,8 @@ class ResultPaginator(
         )
     }
 
+    fun hasMore(): Boolean = currentPhotoIndex < allPhotos.size || currentVideoIndex < allVideos.size
+
     fun reset() {
         currentPhotoIndex = 0
         currentVideoIndex = 0

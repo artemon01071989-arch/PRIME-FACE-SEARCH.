@@ -37,11 +37,13 @@ object PublicPageInspector {
             val dnsHost = uri.host.removePrefix("[").removeSuffix("]")
             val pinnedAddresses = resolvePublicAddresses(dnsHost)
             val client = OkHttpClient.Builder()
-                .dns(Dns { hostname ->
-                    require(hostname.equals(dnsHost, ignoreCase = true)) {
-                        "Спроба звернення до неперевіреного домену."
+                .dns(object : Dns {
+                    override fun lookup(hostname: String): List<InetAddress> {
+                        require(hostname.equals(dnsHost, ignoreCase = true)) {
+                            "Спроба звернення до неперевіреного домену."
+                        }
+                        return pinnedAddresses
                     }
-                    pinnedAddresses
                 })
                 .proxy(Proxy.NO_PROXY)
                 .followRedirects(false)

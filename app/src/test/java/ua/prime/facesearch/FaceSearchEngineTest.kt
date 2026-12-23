@@ -8,7 +8,7 @@ class FaceSearchEngineTest {
 
     private fun photo(id: String, embedding: FloatArray): IndexedPhoto {
         val face = IndexedFace(0, 0f, 0f, 10f, 10f, 0.9f, embedding)
-        return IndexedPhoto(id = id, uri = android.net.Uri.parse("content://x/$id"),
+        return IndexedPhoto(id = id, uri = "content://x/$id",
             displayName = "$id.jpg", importedAtMillis = 0L, faces = listOf(face), indexed = true)
     }
 

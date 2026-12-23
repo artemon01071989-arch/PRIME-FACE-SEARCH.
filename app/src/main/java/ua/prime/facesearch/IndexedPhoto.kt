@@ -22,7 +22,7 @@ data class IndexedFace(
  */
 data class IndexedPhoto(
     val id: String,
-    val uri: Uri,
+    val uri: String,
     val displayName: String,
     val importedAtMillis: Long,
     val faces: List<IndexedFace> = emptyList(),

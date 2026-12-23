@@ -1,0 +1,99 @@
+package ua.prime.facesearch
+
+/**
+ * Result of a single-face search against the local library.
+ */
+data class FaceSearchHit(
+    val photo: IndexedPhoto,
+    val face: IndexedFace,
+    val similarity: Double
+)
+
+/**
+ * Pure, testable search logic over [PhotoLibrary].
+ *
+ * All heavy I/O (decoding, YuNet, SFace) happens elsewhere; this object
+ * only compares already-computed embeddings.
+ */
+object FaceSearchEngine {
+
+    /**
+     * Search the library for faces similar to [queryEmbedding].
+     *
+     * @param threshold  minimum cosine similarity (0..1) to include a hit.
+     * @param topK       maximum number of hits to return (0 = unlimited).
+     */
+    fun search(
+        library: PhotoLibrary,
+        queryEmbedding: FloatArray,
+        threshold: Double = 0.5,
+        topK: Int = 0
+    ): List<FaceSearchHit> {
+        require(threshold in 0.0..1.0) { "Поріг має бути в діапазоні [0, 1]." }
+        val hits = mutableListOf<FaceSearchHit>()
+        for (photo in library.indexedPhotos()) {
+            for (face in photo.faces) {
+                val sim = LocalFaceAnalyzer.cosineSimilarity(queryEmbedding, face.embedding)
+                if (sim >= threshold) {
+                    hits.add(FaceSearchHit(photo, face, sim))
+                }
+            }
+        }
+        hits.sortByDescending { it.similarity }
+        return if (topK > 0) hits.take(topK) else hits
+    }
+
+    /**
+     * Group hits by photo so the UI can show "N matches in this photo".
+     */
+    fun groupByPhoto(hits: List<FaceSearchHit>): Map<IndexedPhoto, List<FaceSearchHit>> =
+        hits.groupBy { it.photo }
+
+    /**
+     * Detect near-duplicate photos: photos that share at least one face with
+     * similarity >= [duplicateThreshold].
+     */
+    fun findDuplicates(
+        library: PhotoLibrary,
+        duplicateThreshold: Double = 0.95
+    ): List<Pair<IndexedPhoto, IndexedPhoto>> {
+        val indexed = library.indexedPhotos()
+        val pairs = mutableListOf<Pair<IndexedPhoto, IndexedPhoto>>()
+        for (i in indexed.indices) {
+            for (j in i + 1 until indexed.size) {
+                val a = indexed[i]
+                val b = indexed[j]
+                var isDup = false
+                for (fa in a.faces) {
+                    for (fb in b.faces) {
+                        if (LocalFaceAnalyzer.cosineSimilarity(fa.embedding, fb.embedding) >= duplicateThreshold) {
+                            isDup = true
+                            break
+                        }
+                    }
+                    if (isDup) break
+                }
+                if (isDup) pairs.add(a to b)
+            }
+        }
+        return pairs
+    }
+
+    /**
+     * Summary statistics for the library.
+     */
+    data class LibraryStats(
+        val photoCount: Int,
+        val indexedCount: Int,
+        val faceCount: Int
+    )
+
+    fun stats(library: PhotoLibrary): LibraryStats {
+        val photos = library.photos
+        return LibraryStats(
+            photoCount = photos.size,
+            indexedCount = library.indexedPhotos().size,
+            faceCount = photos.sumOf { it.faceCount }
+        )
+    }
+}

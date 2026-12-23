@@ -121,3 +121,21 @@ Required correction for the active implementation:
 4. Do not report run #32 as validation of commit `07c3c0f`.
 
 This follow-up is documentation only and does not modify the active development branch.
+
+
+## CI and integration follow-up — 2026-12-23 (latest review)
+
+The active branch has advanced beyond the earlier #33 snapshot. Current observed state:
+- Active branch: `fix/ci-setup`
+- HEAD: `676d04c5e472cb42491e9f37e1343f7a73342555`
+- Latest workflow: [run #38](https://github.com/artemon01071989-arch/PRIME-FACE-SEARCH./actions/runs/51377979379), still **in progress** at the time of this review. Unit tests, APK build, checksum, and artifact upload have not yet completed.
+- Previous run #37 failed in `Run unit tests` at `MainActivity.kt:494:28`, `Unresolved reference 'hasMore'`. APK build and upload were skipped.
+- Commit #38 adds `ResultPaginator.hasMore()`; current Results UI calls `paginator?.hasMore() == true`. This addresses that specific unresolved reference in source, but the latest workflow result is still pending and must be checked before calling it fixed.
+
+The following integration blockers remain confirmed in the current HEAD:
+1. **Search is still synthetic.** `MainActivity.kt` calls only `SearchAggregator.buildUrl`, creates generic `PAGE` items, and marks each source `COMPLETED` without making an HTTP request. The paginator then filters for PHOTO/VIDEO and therefore receives empty lists. Do not describe this as real multi-source photo/video search.
+2. **Two-photo comparison remains unwired.** The UI state for both selected images exists, but the reviewed `MainActivity.kt` contains no call to `LocalFaceAnalyzer.analyze` or `FaceComparisonReportBuilder.build`; no executable comparison workflow is exposed in this revision.
+3. **Gallery remains non-persistent and MIME-blind.** `GalleryManager` stores metadata only in an in-memory list. The gallery picker uses `*/*` and unconditionally imports every selected file as PHOTO with a generated JPG name.
+4. **Face score presentation remains misleading.** `FaceComparisonReportBuilder` uses only the first detected face and multiplies cosine similarity by 100 into a field named `similarityPercent`. It does include a caveat that the score is not proof of identity, but the field/display should not imply a calibrated probability.
+
+No runtime files on `fix/ci-setup` were modified by this review. This document update is isolated to `review/chatgpt-technical-findings`.

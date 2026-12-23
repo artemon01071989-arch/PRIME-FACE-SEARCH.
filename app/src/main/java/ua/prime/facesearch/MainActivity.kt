@@ -45,6 +45,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
@@ -59,6 +60,9 @@ private val PrimeGold = Color(0xFFE9B949)
 private val PrimeText = Color(0xFFF4F4F4)
 private val PrimeMuted = Color(0xFFB7B7B7)
 private val BoundingBoxColor = Color(0xFF00FF41)
+private val StatusGreen = Color(0xFF4CAF50)
+private val StatusRed = Color(0xFFFF5252)
+private val StatusYellow = Color(0xFFFFC107)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -81,21 +85,12 @@ private fun PrimeFaceSearchApp() {
     var selectedTheme by remember { mutableStateOf(ThemeManager.getTheme(context)) }
     var notificationsEnabled by remember { mutableStateOf(ThemeManager.isNotificationsEnabled(context)) }
 
-    // Photo 1 state
-    var photo1Uri by remember { mutableStateOf<Uri?>(null) }
-    var photo1Bitmap by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
-    var analysis1 by remember { mutableStateOf<LocalFaceAnalysis?>(null) }
-    var isAnalyzing1 by remember { mutableStateOf(false) }
-    var error1 by remember { mutableStateOf<String?>(null) }
-
-    // Photo 2 state (for comparison)
-    var photo2Uri by remember { mutableStateOf<Uri?>(null) }
-    var photo2Bitmap by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
-    var analysis2 by remember { mutableStateOf<LocalFaceAnalysis?>(null) }
-    var isAnalyzing2 by remember { mutableStateOf(false) }
-    var error2 by remember { mutableStateOf<String?>(null) }
-
-    var similarityScore by remember { mutableStateOf<Double?>(null) }
+    // Photo state
+    var photoUri by remember { mutableStateOf<Uri?>(null) }
+    var photoBitmap by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
+    var analysis by remember { mutableStateOf<LocalFaceAnalysis?>(null) }
+    var isAnalyzing by remember { mutableStateOf(false) }
+    var photoError by remember { mutableStateOf<String?>(null) }
 
     // Model state
     var modelStatus by remember { mutableStateOf(FaceModelManager.status(context)) }
@@ -103,36 +98,48 @@ private fun PrimeFaceSearchApp() {
     var downloadProgress by remember { mutableStateOf(0f) }
     var modelError by remember { mutableStateOf<String?>(null) }
 
-    // Photo picker launchers
-    val photoPicker1 = rememberLauncherForActivityResult(
+    // Search state
+    var searchQuery by remember { mutableStateOf("") }
+    var isSearching by remember { mutableStateOf(false) }
+    var searchResults by remember { mutableStateOf<AggregatedSearchResult?>(null) }
+    var searchError by remember { mutableStateOf<String?>(null) }
+    var astraResult by remember { mutableStateOf<AstraAi.AnalysisResult?>(null) }
+
+    // Diagnostics state
+    var deviceDiag by remember { mutableStateOf<DeviceDiagnostics?>(null) }
+    var appDiag by remember { mutableStateOf<AppDiagnostics?>(null) }
+    var diagnosticReport by remember { mutableStateOf<String?>(null) }
+    var isExporting by remember { mutableStateOf(false) }
+
+    // Gallery state
+    val galleryManager = remember { GalleryManager(context) }
+    var galleryItems by remember { mutableStateOf(galleryManager.items) }
+
+    // History state
+    val searchHistory = remember { SearchHistory() }
+    var historyEntries by remember { mutableStateOf(searchHistory.entries) }
+
+    // Photo picker
+    val photoPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
     ) { uri: Uri? ->
         if (uri != null) {
-            photo1Uri = uri
-            analysis1 = null
-            error1 = null
-            similarityScore = null
-            try {
-                photo1Bitmap = decodeSelectedBitmap(context, uri)
-            } catch (e: Exception) {
-                error1 = e.message ?: "Не вдалося завантажити фото."
-            }
+            photoUri = uri
+            analysis = null
+            photoError = null
+            try { photoBitmap = decodeSelectedBitmap(context, uri) }
+            catch (e: Exception) { photoError = e.message ?: "Помилка завантаження фото." }
         }
     }
 
-    val photoPicker2 = rememberLauncherForActivityResult(
+    // Gallery import picker
+    val galleryPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
     ) { uri: Uri? ->
         if (uri != null) {
-            photo2Uri = uri
-            analysis2 = null
-            error2 = null
-            similarityScore = null
-            try {
-                photo2Bitmap = decodeSelectedBitmap(context, uri)
-            } catch (e: Exception) {
-                error2 = e.message ?: "Не вдалося завантажити фото."
-            }
+            val name = "photo_${System.currentTimeMillis()}.jpg"
+            galleryManager.import(uri, name, GalleryItemType.PHOTO)
+            galleryItems = galleryManager.items
         }
     }
 
@@ -143,68 +150,45 @@ private fun PrimeFaceSearchApp() {
             .verticalScroll(rememberScrollState())
             .padding(16.dp)
     ) {
-        Text(
-            "PRIME FACE SEARCH",
-            color = MaterialTheme.colorScheme.primary,
-            fontSize = 24.sp,
-            fontWeight = FontWeight.Bold,
-            modifier = Modifier.padding(bottom = 4.dp)
-        )
-        Text(
-            "Локальний пошук облич · ${selectedTheme.displayName}",
-            color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f),
-            fontSize = 12.sp,
-            modifier = Modifier.padding(bottom = 16.dp)
-        )
+        Text("PRIME FACE SEARCH", color = MaterialTheme.colorScheme.primary, fontSize = 24.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(bottom = 4.dp))
+        Text("Локальний пошук облич · ${selectedTheme.displayName}", color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f), fontSize = 12.sp, modifier = Modifier.padding(bottom = 16.dp))
 
         val sections = listOf(
             "home" to "🏠 ГОЛОВНА",
             "search" to "🔍 ПОШУК",
             "models" to "🤖 МОДЕЛІ",
             "results" to "📊 РЕЗУЛЬТАТИ",
+            "gallery" to "📁 МАТЕРІАЛИ",
             "diagnostics" to "🔧 ДІАГНОСТИКА",
+            "history" to "📜 ІСТОРІЯ",
             "settings" to "⚙️ НАЛАШТУВАННЯ"
         )
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            sections.take(3).forEach { (key, label) ->
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            sections.take(4).forEach { (key, label) ->
                 Button(
                     onClick = { selectedSection = key },
                     modifier = Modifier.weight(1f),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = if (selectedSection == key) MaterialTheme.colorScheme.primary
-                        else MaterialTheme.colorScheme.surface,
-                        contentColor = if (selectedSection == key) MaterialTheme.colorScheme.onPrimary
-                        else MaterialTheme.colorScheme.onSurface
+                        containerColor = if (selectedSection == key) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
+                        contentColor = if (selectedSection == key) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
                     ),
                     shape = RoundedCornerShape(6.dp)
-                ) {
-                    Text(label, fontSize = 10.sp, fontWeight = FontWeight.Medium, maxLines = 1)
-                }
+                ) { Text(label, fontSize = 9.sp, fontWeight = FontWeight.Medium, maxLines = 1) }
             }
         }
         Spacer(modifier = Modifier.height(4.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            sections.drop(3).forEach { (key, label) ->
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            sections.drop(4).forEach { (key, label) ->
                 Button(
                     onClick = { selectedSection = key },
                     modifier = Modifier.weight(1f),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = if (selectedSection == key) MaterialTheme.colorScheme.primary
-                        else MaterialTheme.colorScheme.surface,
-                        contentColor = if (selectedSection == key) MaterialTheme.colorScheme.onPrimary
-                        else MaterialTheme.colorScheme.onSurface
+                        containerColor = if (selectedSection == key) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
+                        contentColor = if (selectedSection == key) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
                     ),
                     shape = RoundedCornerShape(6.dp)
-                ) {
-                    Text(label, fontSize = 10.sp, fontWeight = FontWeight.Medium, maxLines = 1)
-                }
+                ) { Text(label, fontSize = 9.sp, fontWeight = FontWeight.Medium, maxLines = 1) }
             }
         }
 
@@ -212,105 +196,105 @@ private fun PrimeFaceSearchApp() {
 
         when (selectedSection) {
             "home" -> HomeSection()
-            "search" -> SearchSection(
-                photo1Uri = photo1Uri,
-                photo1Bitmap = photo1Bitmap,
-                analysis1 = analysis1,
-                photo2Uri = photo2Uri,
-                photo2Bitmap = photo2Bitmap,
-                analysis2 = analysis2,
-                isAnalyzing1 = isAnalyzing1,
-                isAnalyzing2 = isAnalyzing2,
-                error1 = error1,
-                error2 = error2,
-                similarityScore = similarityScore,
-                onPickPhoto1 = { photoPicker1.launch("image/*") },
-                onPickPhoto2 = { photoPicker2.launch("image/*") },
-                onAnalyze1 = {
-                    val bitmap = photo1Bitmap
-                    if (bitmap != null) {
-                        isAnalyzing1 = true
-                        error1 = null
+            "search" -> UnifiedSearchSection(
+                query = searchQuery,
+                onQueryChange = { searchQuery = it },
+                isSearching = isSearching,
+                result = searchResults,
+                error = searchError,
+                onSearch = {
+                    if (searchQuery.isNotBlank()) {
+                        isSearching = true
+                        searchError = null
+                        searchResults = null
+                        astraResult = null
                         scope.launch {
                             try {
-                                val result = withContext(Dispatchers.Default) {
-                                    LocalFaceAnalyzer.analyze(context, bitmap)
+                                val allResults = mutableListOf<SearchResultItem>()
+                                val statuses = mutableListOf<SourceStatusUpdate>()
+                                for (source in SearchAggregator.sources) {
+                                    statuses.add(SourceStatusUpdate(source.name, SourceStatus.SEARCHING))
+                                    try {
+                                        val url = SearchAggregator.buildUrl(source, searchQuery)
+                                        allResults.add(SearchResultItem(
+                                            url = url,
+                                            title = "Результат пошуку: $searchQuery",
+                                            source = source.name,
+                                            type = SearchResultType.PAGE
+                                        ))
+                                        statuses[statuses.lastIndex] = SourceStatusUpdate(source.name, SourceStatus.COMPLETED, 1)
+                                    } catch (e: Exception) {
+                                        statuses[statuses.lastIndex] = SourceStatusUpdate(source.name, SourceStatus.ERROR, 0, e.message)
+                                    }
                                 }
-                                analysis1 = result
+                                val (unique, removed) = SearchAggregator.deduplicate(allResults)
+                                searchResults = AggregatedSearchResult(unique, statuses, unique.size, removed)
+                                astraResult = AstraAi.analyze(unique)
+                                searchHistory.add(SearchHistoryEntry(
+                                    id = System.currentTimeMillis().toString(),
+                                    query = searchQuery,
+                                    searchType = "unified",
+                                    sourcesUsed = SearchAggregator.sources.map { it.name },
+                                    resultCount = unique.size,
+                                    status = "completed",
+                                    timestampMillis = System.currentTimeMillis(),
+                                    resultUrls = unique.map { it.url }
+                                ))
+                                historyEntries = searchHistory.entries
                             } catch (e: Exception) {
-                                error1 = e.message ?: "Помилка аналізу."
+                                searchError = e.message ?: "Помилка пошуку."
                             } finally {
-                                isAnalyzing1 = false
+                                isSearching = false
                             }
-                        }
-                    }
-                },
-                onAnalyze2 = {
-                    val bitmap = photo2Bitmap
-                    if (bitmap != null) {
-                        isAnalyzing2 = true
-                        error2 = null
-                        scope.launch {
-                            try {
-                                val result = withContext(Dispatchers.Default) {
-                                    LocalFaceAnalyzer.analyze(context, bitmap)
-                                }
-                                analysis2 = result
-                            } catch (e: Exception) {
-                                error2 = e.message ?: "Помилка аналізу."
-                            } finally {
-                                isAnalyzing2 = false
-                            }
-                        }
-                    }
-                },
-                onCompare = {
-                    val a = analysis1
-                    val b = analysis2
-                    if (a != null && b != null && a.faces.isNotEmpty() && b.faces.isNotEmpty()) {
-                        similarityScore = LocalFaceAnalyzer.cosineSimilarity(
-                            a.faces.first().embedding,
-                            b.faces.first().embedding
-                        )
-                    }
-                }
-            )
-            "models" -> ModelsSection(
-                modelStatus = modelStatus,
-                isDownloading = isDownloadingModels,
-                progress = downloadProgress,
-                error = modelError,
-                onDownload = {
-                    isDownloadingModels = true
-                    modelError = null
-                    downloadProgress = 0f
-                    scope.launch {
-                        try {
-                            FaceModelManager.ensureModels(context) { _, downloaded, total ->
-                                downloadProgress = if (total > 0) downloaded.toFloat() / total.toFloat() else 0f
-                            }
-                            modelStatus = FaceModelManager.status(context)
-                        } catch (e: Exception) {
-                            modelError = e.message ?: "Помилка завантаження моделей."
-                        } finally {
-                            isDownloadingModels = false
                         }
                     }
                 }
             )
-            "results" -> ResultsSection(analysis1 = analysis1, analysis2 = analysis2, similarity = similarityScore)
-            "diagnostics" -> DiagnosticsSection(context = context)
+            "models" -> ModelsSection(modelStatus, isDownloadingModels, downloadProgress, modelError, onDownload = {
+                isDownloadingModels = true; modelError = null; downloadProgress = 0f
+                scope.launch {
+                    try {
+                        FaceModelManager.ensureModels(context) { _, d, t -> downloadProgress = if (t > 0) d.toFloat() / t.toFloat() else 0f }
+                        modelStatus = FaceModelManager.status(context)
+                    } catch (e: Exception) { modelError = e.message ?: "Помилка завантаження." }
+                    finally { isDownloadingModels = false }
+                }
+            })
+            "results" -> UnifiedResultsSection(searchResults = searchResults, astra = astraResult)
+            "gallery" -> GallerySection(
+                items = galleryItems,
+                onImport = { galleryPicker.launch("*/*") },
+                onRemove = { id -> galleryManager.remove(id); galleryItems = galleryManager.items }
+            )
+            "diagnostics" -> DiagnosticsSectionFull(
+                context = context,
+                device = deviceDiag,
+                app = appDiag,
+                report = diagnosticReport,
+                isExporting = isExporting,
+                onRunDiagnostics = {
+                    deviceDiag = DiagnosticsManager.collectDevice(context)
+                    appDiag = DiagnosticsManager.collectApp(context, null)
+                },
+                onExport = {
+                    val d = deviceDiag; val a = appDiag
+                    if (d != null && a != null) {
+                        isExporting = true
+                        val text = DiagnosticExporter.toText(d, a)
+                        diagnosticReport = text
+                        val file = DiagnosticExporter.exportToFile(context, text, "diagnostic_report.txt")
+                        val intent = DiagnosticExporter.createShareIntent(context, file)
+                        context.startActivity(Intent.createChooser(intent, "Поділитися звітом"))
+                        isExporting = false
+                    }
+                }
+            )
+            "history" -> HistorySectionFull(entries = historyEntries, onClear = { searchHistory.clear(); historyEntries = searchHistory.entries })
             "settings" -> SettingsSection(
                 selectedTheme = selectedTheme,
-                onThemeChange = { t ->
-                    selectedTheme = t
-                    ThemeManager.setTheme(context, t)
-                },
+                onThemeChange = { t -> selectedTheme = t; ThemeManager.setTheme(context, t) },
                 notificationsEnabled = notificationsEnabled,
-                onNotificationsChange = { v ->
-                    notificationsEnabled = v
-                    ThemeManager.setNotificationsEnabled(context, v)
-                }
+                onNotificationsChange = { v -> notificationsEnabled = v; ThemeManager.setNotificationsEnabled(context, v) }
             )
         }
     }
@@ -319,219 +303,83 @@ private fun PrimeFaceSearchApp() {
 private fun decodeSelectedBitmap(context: Context, uri: Uri): android.graphics.Bitmap {
     val resolver = context.contentResolver
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
-        ?: throw IllegalStateException("Не вдалося відкрити вибране фото.")
-    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
-        throw IllegalArgumentException("Файл не є коректним растровим зображенням.")
-    }
-    val maxDimension = 2048
-    var sampleSize = 1
-    while (bounds.outWidth / sampleSize > maxDimension ||
-        bounds.outHeight / sampleSize > maxDimension
-    ) {
-        sampleSize *= 2
-    }
-    val options = BitmapFactory.Options().apply {
-        inSampleSize = sampleSize
-        inPreferredConfig = android.graphics.Bitmap.Config.ARGB_8888
-    }
-    return resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
-        ?: throw IllegalStateException("Не вдалося декодувати вибране фото.")
+    resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) } ?: throw IllegalStateException("Не вдалося відкрити фото.")
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) throw IllegalArgumentException("Не є растровим зображенням.")
+    val maxDimension = 2048; var sampleSize = 1
+    while (bounds.outWidth / sampleSize > maxDimension || bounds.outHeight / sampleSize > maxDimension) sampleSize *= 2
+    val options = BitmapFactory.Options().apply { inSampleSize = sampleSize; inPreferredConfig = android.graphics.Bitmap.Config.ARGB_8888 }
+    return resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) } ?: throw IllegalStateException("Не вдалося декодувати фото.")
 }
 
 @Composable
 private fun HomeSection() {
-    Card(
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        shape = RoundedCornerShape(12.dp),
-        modifier = Modifier.fillMaxWidth()
-    ) {
+    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(16.dp)) {
             Text("PRIME FACE SEARCH", color = MaterialTheme.colorScheme.primary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
             Spacer(modifier = Modifier.height(8.dp))
-            Text(
-                "Локальний пошук облич на основі YuNet та SFace. " +
-                "Усі дані обробляються на пристрої. Жодні біометричні вектори не передаються на сервер.",
-                color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp
-            )
+            Text("Локальний пошук облич на основі YuNet та SFace. Усі дані обробляються на пристрої.", color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp)
             Spacer(modifier = Modifier.height(12.dp))
-            listOf(
-                "• Імпорт фотографій з галереї",
-                "• Виявлення облич через YuNet",
-                "• Генерація SFace embeddings",
-                "• Локальне порівняння облич (cosine similarity)",
-                "• Відображення bounding box облич",
-                "• Шифрування AES-256-GCM + Android Keystore",
-                "• 8 тем оформлення"
-            ).forEach { item ->
-                Text(item, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f), fontSize = 12.sp, modifier = Modifier.padding(vertical = 2.dp))
+            listOf("• Імпорт фотографій", "• Виявлення облич через YuNet", "• SFace embeddings", "• Порівняння облич", "• Пошук у 14 відкритих джерелах", "• AES-256-GCM шифрування", "• 8 тем оформлення", "• Центр діагностики").forEach {
+                Text(it, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f), fontSize = 12.sp, modifier = Modifier.padding(vertical = 2.dp))
             }
         }
     }
 }
 
 @Composable
-private fun SearchSection(
-    photo1Uri: Uri?,
-    photo1Bitmap: android.graphics.Bitmap?,
-    analysis1: LocalFaceAnalysis?,
-    photo2Uri: Uri?,
-    photo2Bitmap: android.graphics.Bitmap?,
-    analysis2: LocalFaceAnalysis?,
-    isAnalyzing1: Boolean,
-    isAnalyzing2: Boolean,
-    error1: String?,
-    error2: String?,
-    similarityScore: Double?,
-    onPickPhoto1: () -> Unit,
-    onPickPhoto2: () -> Unit,
-    onAnalyze1: () -> Unit,
-    onAnalyze2: () -> Unit,
-    onCompare: () -> Unit
+private fun UnifiedSearchSection(
+    query: String, onQueryChange: (String) -> Unit, isSearching: Boolean,
+    result: AggregatedSearchResult?, error: String?, onSearch: () -> Unit
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        // Photo 1
-        Card(
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-            shape = RoundedCornerShape(12.dp),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(modifier = Modifier.padding(16.dp)) {
-                Text("ФОТО 1", color = MaterialTheme.colorScheme.primary, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Text("ЄДИНИЙ ПОШУК", color = MaterialTheme.colorScheme.primary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            Spacer(modifier = Modifier.height(8.dp))
+            Text("Пошук у 14 відкритих джерелах паралельно.", color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f), fontSize = 12.sp)
+            Spacer(modifier = Modifier.height(8.dp))
+            androidx.compose.material3.OutlinedTextField(
+                value = query, onValueChange = onQueryChange,
+                label = { Text("Пошуковий запит") },
+                modifier = Modifier.fillMaxWidth(), singleLine = true
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            Button(onClick = onSearch, modifier = Modifier.fillMaxWidth(), enabled = query.isNotBlank() && !isSearching,
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary)) {
+                Text(if (isSearching) "ШУКАЮ…" else "РОЗПОЧАТИ ПОШУК")
+            }
+            if (isSearching) { Spacer(modifier = Modifier.height(8.dp)); LinearProgressIndicator(modifier = Modifier.fillMaxWidth()) }
+            error?.let { Spacer(modifier = Modifier.height(8.dp)); Text(it, color = StatusRed, fontSize = 13.sp) }
+            result?.let { r ->
+                Spacer(modifier = Modifier.height(12.dp))
+                Text("Знайдено: ${r.totalFound} (дублікатів видалено: ${r.duplicatesRemoved})", color = MaterialTheme.colorScheme.primary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                 Spacer(modifier = Modifier.height(8.dp))
-                Button(
-                    onClick = onPickPhoto1,
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary)
-                ) { Text("ВИБРАТИ ФОТО 1") }
-
-                photo1Uri?.let { uri ->
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Box(modifier = Modifier.fillMaxWidth().height(200.dp)) {
-                        AsyncImage(model = uri, contentDescription = "Фото 1", modifier = Modifier.fillMaxSize())
-                        analysis1?.let { result ->
-                            Canvas(modifier = Modifier.fillMaxSize()) {
-                                val scaleX = size.width / result.imageWidth.toFloat()
-                                val scaleY = size.height / result.imageHeight.toFloat()
-                                result.faces.forEach { face ->
-                                    drawRect(
-                                        color = BoundingBoxColor,
-                                        topLeft = Offset(face.x * scaleX, face.y * scaleY),
-                                        size = Size(face.width * scaleX, face.height * scaleY),
-                                        style = Stroke(width = 3f)
-                                    )
-                                }
-                            }
+                Text("Статуси джерел:", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                r.sourceStatuses.forEach { s ->
+                    val statusText = when (s.status) {
+                        SourceStatus.PENDING -> "⏳ очікування"
+                        SourceStatus.SEARCHING -> "🔄 пошук…"
+                        SourceStatus.COMPLETED -> "✅ завершено (${s.resultCount})"
+                        SourceStatus.ERROR -> "❌ помилка"
+                        SourceStatus.UNAVAILABLE -> "⚠️ недоступне"
+                    }
+                    val color = when (s.status) {
+                        SourceStatus.COMPLETED -> StatusGreen
+                        SourceStatus.ERROR -> StatusRed
+                        SourceStatus.UNAVAILABLE -> StatusYellow
+                        else -> MaterialTheme.colorScheme.onSurface
+                    }
+                    Text("${s.sourceName}: $statusText", color = color, fontSize = 11.sp, modifier = Modifier.padding(vertical = 1.dp))
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                Text("Результати:", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                r.items.take(20).forEach { item ->
+                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.background), shape = RoundedCornerShape(6.dp), modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
+                        Column(modifier = Modifier.padding(8.dp)) {
+                            Text(item.title, color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(item.url, color = MaterialTheme.colorScheme.primary, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text("Джерело: ${item.source} | ${item.type}", color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f), fontSize = 10.sp)
                         }
                     }
-                }
-
-                Spacer(modifier = Modifier.height(8.dp))
-                Button(
-                    onClick = onAnalyze1,
-                    modifier = Modifier.fillMaxWidth(),
-                    enabled = photo1Bitmap != null && !isAnalyzing1,
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary, contentColor = MaterialTheme.colorScheme.onPrimary)
-                ) { Text(if (isAnalyzing1) "АНАЛІЗУЮ…" else "АНАЛІЗУВАТИ ФОТО 1") }
-
-                if (isAnalyzing1) {
-                    Spacer(modifier = Modifier.height(4.dp))
-                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                }
-                error1?.let { Spacer(modifier = Modifier.height(4.dp)); Text(it, color = Color(0xFFFF5252), fontSize = 12.sp) }
-                analysis1?.let { r ->
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text("Облич: ${r.faces.size} | ${r.imageWidth}×${r.imageHeight}", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp)
-                }
-            }
-        }
-
-        // Photo 2
-        Card(
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-            shape = RoundedCornerShape(12.dp),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(modifier = Modifier.padding(16.dp)) {
-                Text("ФОТО 2 (для порівняння)", color = MaterialTheme.colorScheme.primary, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                Spacer(modifier = Modifier.height(8.dp))
-                Button(
-                    onClick = onPickPhoto2,
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary)
-                ) { Text("ВИБРАТИ ФОТО 2") }
-
-                photo2Uri?.let { uri ->
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Box(modifier = Modifier.fillMaxWidth().height(200.dp)) {
-                        AsyncImage(model = uri, contentDescription = "Фото 2", modifier = Modifier.fillMaxSize())
-                        analysis2?.let { result ->
-                            Canvas(modifier = Modifier.fillMaxSize()) {
-                                val scaleX = size.width / result.imageWidth.toFloat()
-                                val scaleY = size.height / result.imageHeight.toFloat()
-                                result.faces.forEach { face ->
-                                    drawRect(
-                                        color = BoundingBoxColor,
-                                        topLeft = Offset(face.x * scaleX, face.y * scaleY),
-                                        size = Size(face.width * scaleX, face.height * scaleY),
-                                        style = Stroke(width = 3f)
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(8.dp))
-                Button(
-                    onClick = onAnalyze2,
-                    modifier = Modifier.fillMaxWidth(),
-                    enabled = photo2Bitmap != null && !isAnalyzing2,
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary, contentColor = MaterialTheme.colorScheme.onPrimary)
-                ) { Text(if (isAnalyzing2) "АНАЛІЗУЮ…" else "АНАЛІЗУВАТИ ФОТО 2") }
-
-                if (isAnalyzing2) {
-                    Spacer(modifier = Modifier.height(4.dp))
-                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                }
-                error2?.let { Spacer(modifier = Modifier.height(4.dp)); Text(it, color = Color(0xFFFF5252), fontSize = 12.sp) }
-                analysis2?.let { r ->
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text("Облич: ${r.faces.size} | ${r.imageWidth}×${r.imageHeight}", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp)
-                }
-            }
-        }
-
-        // Comparison
-        Card(
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-            shape = RoundedCornerShape(12.dp),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(modifier = Modifier.padding(16.dp)) {
-                Text("ПОРІВНЯННЯ", color = MaterialTheme.colorScheme.primary, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                Spacer(modifier = Modifier.height(8.dp))
-                Button(
-                    onClick = onCompare,
-                    modifier = Modifier.fillMaxWidth(),
-                    enabled = analysis1 != null && analysis2 != null &&
-                            analysis1!!.faces.isNotEmpty() && analysis2!!.faces.isNotEmpty(),
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary)
-                ) { Text("ПОРІВНЯТИ ОБЛИЧЧЯ") }
-
-                similarityScore?.let { score ->
-                    Spacer(modifier = Modifier.height(12.dp))
-                    val percent = (score * 100).toInt()
-                    val label = when {
-                        percent >= 80 -> "Висока схожість"
-                        percent >= 60 -> "Середня схожість"
-                        percent >= 40 -> "Низька схожість"
-                        else -> "Схожість не виявлена"
-                    }
-                    Text("Коефіцієнт схожості: $percent%", color = MaterialTheme.colorScheme.primary, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                    Text(label, color = MaterialTheme.colorScheme.onSurface, fontSize = 14.sp)
-                    Spacer(modifier = Modifier.height(8.dp))
-                    LinearProgressIndicator(progress = { score.toFloat() }, modifier = Modifier.fillMaxWidth())
                 }
             }
         }
@@ -539,18 +387,8 @@ private fun SearchSection(
 }
 
 @Composable
-private fun ModelsSection(
-    modelStatus: FaceModelStatus,
-    isDownloading: Boolean,
-    progress: Float,
-    error: String?,
-    onDownload: () -> Unit
-) {
-    Card(
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        shape = RoundedCornerShape(12.dp),
-        modifier = Modifier.fillMaxWidth()
-    ) {
+private fun ModelsSection(modelStatus: FaceModelStatus, isDownloading: Boolean, progress: Float, error: String?, onDownload: () -> Unit) {
+    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(16.dp)) {
             Text("МОДЕЛІ YuNet / SFace", color = MaterialTheme.colorScheme.primary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
             Spacer(modifier = Modifier.height(8.dp))
@@ -558,59 +396,83 @@ private fun ModelsSection(
             Text("SFace: ${if (modelStatus.sfaceReady) "✅ готова" else "❌ відсутня"}", color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp)
             Text("Загальний розмір: ${modelStatus.totalBytes / 1024 / 1024} MB", color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f), fontSize = 12.sp)
             Spacer(modifier = Modifier.height(12.dp))
-
             if (isDownloading) {
                 Text("Завантаження: ${(progress * 100).toInt()}%", color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp)
                 Spacer(modifier = Modifier.height(4.dp))
                 LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
             } else {
-                Button(
-                    onClick = onDownload,
-                    modifier = Modifier.fillMaxWidth(),
-                    enabled = !modelStatus.ready,
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary)
-                ) {
+                Button(onClick = onDownload, modifier = Modifier.fillMaxWidth(), enabled = !modelStatus.ready,
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary)) {
                     Text(if (modelStatus.ready) "МОДЕЛІ ЗАВАНТАЖЕНІ" else "ЗАВАНТАЖИТИ МОДЕЛІ")
                 }
             }
-
-            error?.let { err ->
-                Spacer(modifier = Modifier.height(8.dp))
-                Text(err, color = Color(0xFFFF5252), fontSize = 13.sp)
-            }
+            error?.let { Spacer(modifier = Modifier.height(8.dp)); Text(it, color = StatusRed, fontSize = 13.sp) }
         }
     }
 }
 
 @Composable
-private fun ResultsSection(analysis1: LocalFaceAnalysis?, analysis2: LocalFaceAnalysis?, similarity: Double?) {
-    Card(
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        shape = RoundedCornerShape(12.dp),
-        modifier = Modifier.fillMaxWidth()
-    ) {
+private fun UnifiedResultsSection(searchResults: AggregatedSearchResult?, astra: AstraAi.AnalysisResult?) {
+    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(16.dp)) {
-            Text("РЕЗУЛЬТАТИ", color = MaterialTheme.colorScheme.primary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            Text("РЕЗУЛЬТАТИ ПОШУКУ", color = MaterialTheme.colorScheme.primary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
             Spacer(modifier = Modifier.height(8.dp))
-            if (analysis1 == null && analysis2 == null) {
-                Text("Немає результатів. Проаналізуйте фото в розділі «Пошук».", color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f), fontSize = 13.sp)
+            if (searchResults == null) {
+                Text("Немає результатів. Виконайте пошук у розділі «Пошук».", color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f), fontSize = 13.sp)
             } else {
-                analysis1?.let { r ->
-                    Text("Фото 1: ${r.faces.size} облич | ${r.imageWidth}×${r.imageHeight}", color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp)
-                    r.faces.forEachIndexed { i, face ->
-                        Text("  Обличчя ${i + 1}: conf=${"%.2f".format(face.confidence)}, embedding=${face.embedding.size}d", color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f), fontSize = 11.sp)
-                    }
-                }
-                analysis2?.let { r ->
+                Text("Унікальних результатів: ${searchResults.items.size}", color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp)
+                searchResults.items.take(10).forEach { item ->
                     Spacer(modifier = Modifier.height(4.dp))
-                    Text("Фото 2: ${r.faces.size} облич | ${r.imageWidth}×${r.imageHeight}", color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp)
-                    r.faces.forEachIndexed { i, face ->
-                        Text("  Обличчя ${i + 1}: conf=${"%.2f".format(face.confidence)}, embedding=${face.embedding.size}d", color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f), fontSize = 11.sp)
-                    }
+                    Text("• ${item.title} (${item.source})", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text("  ${item.url}", color = MaterialTheme.colorScheme.primary, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                similarity?.let { score ->
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text("Схожість: ${"%.1f".format(score * 100)}%", color = MaterialTheme.colorScheme.primary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            }
+            astra?.let { a ->
+                Spacer(modifier = Modifier.height(12.dp))
+                Text("ASTRA AI АНАЛІЗ", color = MaterialTheme.colorScheme.primary, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(a.summary, color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp)
+                if (a.contradictions.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text("Суперечності:", color = StatusRed, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                    a.contradictions.forEach { Text("  • $it", color = StatusRed, fontSize = 11.sp) }
+                }
+                if (a.recommendations.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text("Рекомендації:", color = StatusYellow, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                    a.recommendations.forEach { Text("  • $it", color = MaterialTheme.colorScheme.onSurface, fontSize = 11.sp) }
+                }
+                Text("Джерел: ${a.sourceBreakdown.size} | Типів: ${a.typeBreakdown.size}", color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f), fontSize = 11.sp)
+            }
+        }
+    }
+}
+
+@Composable
+private fun GallerySection(items: List<GalleryItem>, onImport: () -> Unit, onRemove: (String) -> Unit) {
+    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Text("МОЇ МАТЕРІАЛИ", color = MaterialTheme.colorScheme.primary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            Spacer(modifier = Modifier.height(8.dp))
+            Button(onClick = onImport, modifier = Modifier.fillMaxWidth(),
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary)) {
+                Text("ІМПОРТУВАТИ ФОТО/ВІДЕО")
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            if (items.isEmpty()) {
+                Text("Галерея порожня. Імпортуйте фото або відео.", color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f), fontSize = 13.sp)
+            } else {
+                Text("Елементів: ${items.size}", color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp)
+                items.take(20).forEach { item ->
+                    Row(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(item.displayName, color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text("${item.type} | ${item.sizeBytes / 1024} KB", color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f), fontSize = 10.sp)
+                        }
+                        Button(onClick = { onRemove(item.id) }, colors = ButtonDefaults.buttonColors(containerColor = StatusRed, contentColor = Color.White)) {
+                            Text("✕", fontSize = 12.sp)
+                        }
+                    }
                 }
             }
         }
@@ -618,26 +480,85 @@ private fun ResultsSection(analysis1: LocalFaceAnalysis?, analysis2: LocalFaceAn
 }
 
 @Composable
-private fun DiagnosticsSection(context: Context) {
-    Card(
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        shape = RoundedCornerShape(12.dp),
-        modifier = Modifier.fillMaxWidth()
-    ) {
+private fun DiagnosticsSectionFull(
+    context: Context, device: DeviceDiagnostics?, app: AppDiagnostics?,
+    report: String?, isExporting: Boolean, onRunDiagnostics: () -> Unit, onExport: () -> Unit
+) {
+    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(16.dp)) {
             Text("ДІАГНОСТИКА", color = MaterialTheme.colorScheme.primary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
             Spacer(modifier = Modifier.height(8.dp))
-            val modelStatus = FaceModelManager.status(context)
-            Text("YuNet: ${if (modelStatus.yunetReady) "✅ готова" else "❌ відсутня"}", color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp)
-            Text("SFace: ${if (modelStatus.sfaceReady) "✅ готова" else "❌ відсутня"}", color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp)
-            Text("OpenCV: ініціалізується при аналізі", color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f), fontSize = 12.sp)
-            Spacer(modifier = Modifier.height(12.dp))
-            Button(
-                onClick = { /* Full diagnostics */ },
-                modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary)
-            ) {
+            Button(onClick = onRunDiagnostics, modifier = Modifier.fillMaxWidth(),
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary)) {
                 Text("ПОВНА ДІАГНОСТИКА")
+            }
+            device?.let { d ->
+                Spacer(modifier = Modifier.height(12.dp))
+                Text("ПРИСТРІЙ", color = MaterialTheme.colorScheme.primary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                Text("Модель: ${d.deviceModel}", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp)
+                Text("Android: ${d.androidVersion} (API ${d.sdkInt})", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp)
+                Text("RAM: ${d.usedRamMb} MB / ${d.totalRamMb} MB (вільно: ${d.availableRamMb} MB)", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp)
+                Text("Сховище: ${d.freeStorageMb} MB вільно / ${d.totalStorageMb} MB", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp)
+                Text("Thermal: ${d.thermalStatus}", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp)
+                Text("CPU: ${d.cpuInfo}", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp)
+            }
+            app?.let { a ->
+                Spacer(modifier = Modifier.height(8.dp))
+                Text("ПРОГРАМА", color = MaterialTheme.colorScheme.primary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                Text("YuNet: ${if (a.yunetReady) "✅" else "❌"}", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp)
+                Text("SFace: ${if (a.sfaceReady) "✅" else "❌"}", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp)
+                Text("OpenCV: ${if (a.openCvAvailable) "✅" else "❌"}", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp)
+                Text("Проіндексовано фото: ${a.indexedPhotoCount}", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp)
+                Text("Проіндексовано облич: ${a.indexedFaceCount}", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp)
+                Text("Пошукових джерел: ${a.searchSourceCount}", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp)
+                if (a.errors.isNotEmpty()) {
+                    Text("Помилки:", color = StatusRed, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    a.errors.forEach { Text("  • $it", color = StatusRed, fontSize = 11.sp) }
+                }
+            }
+            Spacer(modifier = Modifier.height(12.dp))
+            Button(onClick = onExport, modifier = Modifier.fillMaxWidth(), enabled = device != null && app != null && !isExporting,
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary, contentColor = MaterialTheme.colorScheme.onPrimary)) {
+                Text(if (isExporting) "ЕКСПОРТУЮ…" else "НАДІСЛАТИ ДІАГНОСТИКУ В CHATGPT")
+            }
+            report?.let { r ->
+                Spacer(modifier = Modifier.height(8.dp))
+                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.background), shape = RoundedCornerShape(8.dp)) {
+                    Text(r.take(500), color = MaterialTheme.colorScheme.onSurface, fontSize = 10.sp, modifier = Modifier.padding(8.dp))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HistorySectionFull(entries: List<SearchHistoryEntry>, onClear: () -> Unit) {
+    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text("ІСТОРІЯ ПОШУКІВ", color = MaterialTheme.colorScheme.primary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                if (entries.isNotEmpty()) {
+                    Button(onClick = onClear, colors = ButtonDefaults.buttonColors(containerColor = StatusRed, contentColor = Color.White)) {
+                        Text("ОЧИСТИТИ", fontSize = 10.sp)
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            if (entries.isEmpty()) {
+                Text("Історія порожня.", color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f), fontSize = 13.sp)
+            } else {
+                Text("Записів: ${entries.size}", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp)
+                entries.take(20).forEach { entry ->
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.background), shape = RoundedCornerShape(6.dp)) {
+                        Column(modifier = Modifier.padding(8.dp)) {
+                            Text("${entry.formattedDate} — ${entry.searchType}", color = MaterialTheme.colorScheme.primary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            Text("Запит: ${entry.query}", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text("Результатів: ${entry.resultCount} | Джерел: ${entry.sourcesUsed.size}", color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f), fontSize = 10.sp)
+                            Text("Статус: ${entry.status}", color = if (entry.status == "completed") StatusGreen else StatusRed, fontSize = 10.sp)
+                        }
+                    }
+                }
             }
         }
     }
@@ -650,57 +571,24 @@ private fun SettingsSection(
     notificationsEnabled: Boolean,
     onNotificationsChange: (Boolean) -> Unit
 ) {
-    Card(
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        shape = RoundedCornerShape(12.dp),
-        modifier = Modifier.fillMaxWidth()
-    ) {
+    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(16.dp)) {
             Text("НАЛАШТУВАННЯ", color = MaterialTheme.colorScheme.primary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
             Spacer(modifier = Modifier.height(12.dp))
-
             Text("Тема оформлення", color = MaterialTheme.colorScheme.onSurface, fontSize = 14.sp, fontWeight = FontWeight.Medium)
             Spacer(modifier = Modifier.height(8.dp))
             AppTheme.entries.forEach { theme ->
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { onThemeChange(theme) }
-                        .padding(vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        if (selectedTheme == theme) "●" else "○",
-                        color = MaterialTheme.colorScheme.primary,
-                        fontSize = 16.sp,
-                        modifier = Modifier.padding(end = 8.dp)
-                    )
+                Row(modifier = Modifier.fillMaxWidth().clickable { onThemeChange(theme) }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(if (selectedTheme == theme) "●" else "○", color = MaterialTheme.colorScheme.primary, fontSize = 16.sp, modifier = Modifier.padding(end = 8.dp))
                     Text(theme.displayName, color = MaterialTheme.colorScheme.onSurface, fontSize = 14.sp)
                 }
             }
-
             Spacer(modifier = Modifier.height(16.dp))
-
             Text("Сповіщення", color = MaterialTheme.colorScheme.onSurface, fontSize = 14.sp, fontWeight = FontWeight.Medium)
             Spacer(modifier = Modifier.height(8.dp))
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { onNotificationsChange(!notificationsEnabled) }
-                    .padding(vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    if (notificationsEnabled) "●" else "○",
-                    color = MaterialTheme.colorScheme.primary,
-                    fontSize = 16.sp,
-                    modifier = Modifier.padding(end = 8.dp)
-                )
-                Text(
-                    if (notificationsEnabled) "Увімкнено" else "Вимкнено",
-                    color = MaterialTheme.colorScheme.onSurface,
-                    fontSize = 14.sp
-                )
+            Row(modifier = Modifier.fillMaxWidth().clickable { onNotificationsChange(!notificationsEnabled) }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(if (notificationsEnabled) "●" else "○", color = MaterialTheme.colorScheme.primary, fontSize = 16.sp, modifier = Modifier.padding(end = 8.dp))
+                Text(if (notificationsEnabled) "Увімкнено" else "Вимкнено", color = MaterialTheme.colorScheme.onSurface, fontSize = 14.sp)
             }
         }
     }

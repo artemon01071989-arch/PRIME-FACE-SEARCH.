@@ -8,6 +8,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -38,7 +39,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -54,6 +58,7 @@ private val PrimePanel = Color(0xFF141414)
 private val PrimeGold = Color(0xFFE9B949)
 private val PrimeText = Color(0xFFF4F4F4)
 private val PrimeMuted = Color(0xFFB7B7B7)
+private val BoundingBoxColor = Color(0xFF00FF41)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -76,12 +81,21 @@ private fun PrimeFaceSearchApp() {
     var selectedTheme by remember { mutableStateOf(ThemeManager.getTheme(context)) }
     var notificationsEnabled by remember { mutableStateOf(ThemeManager.isNotificationsEnabled(context)) }
 
-    // Photo import state
-    var selectedPhotoUri by remember { mutableStateOf<Uri?>(null) }
-    var selectedBitmap by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
-    var analysisResult by remember { mutableStateOf<LocalFaceAnalysis?>(null) }
-    var isAnalyzing by remember { mutableStateOf(false) }
-    var analysisError by remember { mutableStateOf<String?>(null) }
+    // Photo 1 state
+    var photo1Uri by remember { mutableStateOf<Uri?>(null) }
+    var photo1Bitmap by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
+    var analysis1 by remember { mutableStateOf<LocalFaceAnalysis?>(null) }
+    var isAnalyzing1 by remember { mutableStateOf(false) }
+    var error1 by remember { mutableStateOf<String?>(null) }
+
+    // Photo 2 state (for comparison)
+    var photo2Uri by remember { mutableStateOf<Uri?>(null) }
+    var photo2Bitmap by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
+    var analysis2 by remember { mutableStateOf<LocalFaceAnalysis?>(null) }
+    var isAnalyzing2 by remember { mutableStateOf(false) }
+    var error2 by remember { mutableStateOf<String?>(null) }
+
+    var similarityScore by remember { mutableStateOf<Double?>(null) }
 
     // Model state
     var modelStatus by remember { mutableStateOf(FaceModelManager.status(context)) }
@@ -89,18 +103,35 @@ private fun PrimeFaceSearchApp() {
     var downloadProgress by remember { mutableStateOf(0f) }
     var modelError by remember { mutableStateOf<String?>(null) }
 
-    // Photo picker launcher
-    val photoPicker = rememberLauncherForActivityResult(
+    // Photo picker launchers
+    val photoPicker1 = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
     ) { uri: Uri? ->
         if (uri != null) {
-            selectedPhotoUri = uri
-            analysisResult = null
-            analysisError = null
+            photo1Uri = uri
+            analysis1 = null
+            error1 = null
+            similarityScore = null
             try {
-                selectedBitmap = decodeSelectedBitmap(context, uri)
+                photo1Bitmap = decodeSelectedBitmap(context, uri)
             } catch (e: Exception) {
-                analysisError = e.message ?: "Не вдалося завантажити фото."
+                error1 = e.message ?: "Не вдалося завантажити фото."
+            }
+        }
+    }
+
+    val photoPicker2 = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            photo2Uri = uri
+            analysis2 = null
+            error2 = null
+            similarityScore = null
+            try {
+                photo2Bitmap = decodeSelectedBitmap(context, uri)
+            } catch (e: Exception) {
+                error2 = e.message ?: "Не вдалося завантажити фото."
             }
         }
     }
@@ -126,11 +157,9 @@ private fun PrimeFaceSearchApp() {
             modifier = Modifier.padding(bottom = 16.dp)
         )
 
-        // Navigation
         val sections = listOf(
             "home" to "🏠 ГОЛОВНА",
             "search" to "🔍 ПОШУК",
-            "photos" to "📷 ФОТО",
             "models" to "🤖 МОДЕЛІ",
             "results" to "📊 РЕЗУЛЬТАТИ",
             "diagnostics" to "🔧 ДІАГНОСТИКА",
@@ -141,7 +170,7 @@ private fun PrimeFaceSearchApp() {
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            sections.take(4).forEach { (key, label) ->
+            sections.take(3).forEach { (key, label) ->
                 Button(
                     onClick = { selectedSection = key },
                     modifier = Modifier.weight(1f),
@@ -162,7 +191,7 @@ private fun PrimeFaceSearchApp() {
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            sections.drop(4).forEach { (key, label) ->
+            sections.drop(3).forEach { (key, label) ->
                 Button(
                     onClick = { selectedSection = key },
                     modifier = Modifier.weight(1f),
@@ -184,33 +213,68 @@ private fun PrimeFaceSearchApp() {
         when (selectedSection) {
             "home" -> HomeSection()
             "search" -> SearchSection(
-                selectedPhotoUri = selectedPhotoUri,
-                selectedBitmap = selectedBitmap,
-                analysisResult = analysisResult,
-                isAnalyzing = isAnalyzing,
-                analysisError = analysisError,
-                onPickPhoto = { photoPicker.launch("image/*") },
-                onAnalyze = {
-                    val bitmap = selectedBitmap
+                photo1Uri = photo1Uri,
+                photo1Bitmap = photo1Bitmap,
+                analysis1 = analysis1,
+                photo2Uri = photo2Uri,
+                photo2Bitmap = photo2Bitmap,
+                analysis2 = analysis2,
+                isAnalyzing1 = isAnalyzing1,
+                isAnalyzing2 = isAnalyzing2,
+                error1 = error1,
+                error2 = error2,
+                similarityScore = similarityScore,
+                onPickPhoto1 = { photoPicker1.launch("image/*") },
+                onPickPhoto2 = { photoPicker2.launch("image/*") },
+                onAnalyze1 = {
+                    val bitmap = photo1Bitmap
                     if (bitmap != null) {
-                        isAnalyzing = true
-                        analysisError = null
+                        isAnalyzing1 = true
+                        error1 = null
                         scope.launch {
                             try {
                                 val result = withContext(Dispatchers.Default) {
                                     LocalFaceAnalyzer.analyze(context, bitmap)
                                 }
-                                analysisResult = result
+                                analysis1 = result
                             } catch (e: Exception) {
-                                analysisError = e.message ?: "Помилка аналізу."
+                                error1 = e.message ?: "Помилка аналізу."
                             } finally {
-                                isAnalyzing = false
+                                isAnalyzing1 = false
                             }
                         }
                     }
+                },
+                onAnalyze2 = {
+                    val bitmap = photo2Bitmap
+                    if (bitmap != null) {
+                        isAnalyzing2 = true
+                        error2 = null
+                        scope.launch {
+                            try {
+                                val result = withContext(Dispatchers.Default) {
+                                    LocalFaceAnalyzer.analyze(context, bitmap)
+                                }
+                                analysis2 = result
+                            } catch (e: Exception) {
+                                error2 = e.message ?: "Помилка аналізу."
+                            } finally {
+                                isAnalyzing2 = false
+                            }
+                        }
+                    }
+                },
+                onCompare = {
+                    val a = analysis1
+                    val b = analysis2
+                    if (a != null && b != null && a.faces.isNotEmpty() && b.faces.isNotEmpty()) {
+                        similarityScore = LocalFaceAnalyzer.cosineSimilarity(
+                            a.faces.first().embedding,
+                            b.faces.first().embedding
+                        )
+                    }
                 }
             )
-            "photos" -> PhotosSection(selectedPhotoUri = selectedPhotoUri, onPickPhoto = { photoPicker.launch("image/*") })
             "models" -> ModelsSection(
                 modelStatus = modelStatus,
                 isDownloading = isDownloadingModels,
@@ -222,7 +286,9 @@ private fun PrimeFaceSearchApp() {
                     downloadProgress = 0f
                     scope.launch {
                         try {
-                            FaceModelManager.ensureModels(context) { p -> downloadProgress = p }
+                            FaceModelManager.ensureModels(context) { _, downloaded, total ->
+                                downloadProgress = if (total > 0) downloaded.toFloat() / total.toFloat() else 0f
+                            }
                             modelStatus = FaceModelManager.status(context)
                         } catch (e: Exception) {
                             modelError = e.message ?: "Помилка завантаження моделей."
@@ -232,7 +298,7 @@ private fun PrimeFaceSearchApp() {
                     }
                 }
             )
-            "results" -> ResultsSection(analysisResult = analysisResult)
+            "results" -> ResultsSection(analysis1 = analysis1, analysis2 = analysis2, similarity = similarityScore)
             "diagnostics" -> DiagnosticsSection(context = context)
             "settings" -> SettingsSection(
                 selectedTheme = selectedTheme,
@@ -293,7 +359,8 @@ private fun HomeSection() {
                 "• Імпорт фотографій з галереї",
                 "• Виявлення облич через YuNet",
                 "• Генерація SFace embeddings",
-                "• Локальне порівняння облич",
+                "• Локальне порівняння облич (cosine similarity)",
+                "• Відображення bounding box облич",
                 "• Шифрування AES-256-GCM + Android Keystore",
                 "• 8 тем оформлення"
             ).forEach { item ->
@@ -305,110 +372,167 @@ private fun HomeSection() {
 
 @Composable
 private fun SearchSection(
-    selectedPhotoUri: Uri?,
-    selectedBitmap: android.graphics.Bitmap?,
-    analysisResult: LocalFaceAnalysis?,
-    isAnalyzing: Boolean,
-    analysisError: String?,
-    onPickPhoto: () -> Unit,
-    onAnalyze: () -> Unit
+    photo1Uri: Uri?,
+    photo1Bitmap: android.graphics.Bitmap?,
+    analysis1: LocalFaceAnalysis?,
+    photo2Uri: Uri?,
+    photo2Bitmap: android.graphics.Bitmap?,
+    analysis2: LocalFaceAnalysis?,
+    isAnalyzing1: Boolean,
+    isAnalyzing2: Boolean,
+    error1: String?,
+    error2: String?,
+    similarityScore: Double?,
+    onPickPhoto1: () -> Unit,
+    onPickPhoto2: () -> Unit,
+    onAnalyze1: () -> Unit,
+    onAnalyze2: () -> Unit,
+    onCompare: () -> Unit
 ) {
-    Card(
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        shape = RoundedCornerShape(12.dp),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Text("ПОШУК ОБЛИЧ", color = MaterialTheme.colorScheme.primary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-            Spacer(modifier = Modifier.height(8.dp))
-
-            Button(
-                onClick = onPickPhoto,
-                modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary)
-            ) {
-                Text("ВИБРАТИ ФОТО")
-            }
-
-            selectedPhotoUri?.let { uri ->
-                Spacer(modifier = Modifier.height(12.dp))
-                AsyncImage(
-                    model = uri,
-                    contentDescription = "Вибране фото",
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(200.dp)
-                )
-            }
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            Button(
-                onClick = onAnalyze,
-                modifier = Modifier.fillMaxWidth(),
-                enabled = selectedBitmap != null && !isAnalyzing,
-                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary, contentColor = MaterialTheme.colorScheme.onPrimary)
-            ) {
-                Text(if (isAnalyzing) "АНАЛІЗУЮ…" else "АНАЛІЗУВАТИ ОБЛИЧЧЯ")
-            }
-
-            if (isAnalyzing) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        // Photo 1
+        Card(
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(modifier = Modifier.padding(16.dp)) {
+                Text("ФОТО 1", color = MaterialTheme.colorScheme.primary, fontSize = 14.sp, fontWeight = FontWeight.Bold)
                 Spacer(modifier = Modifier.height(8.dp))
-                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-            }
+                Button(
+                    onClick = onPickPhoto1,
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary)
+                ) { Text("ВИБРАТИ ФОТО 1") }
 
-            analysisError?.let { err ->
-                Spacer(modifier = Modifier.height(8.dp))
-                Text(err, color = Color(0xFFFF5252), fontSize = 13.sp)
-            }
-
-            analysisResult?.let { result ->
-                Spacer(modifier = Modifier.height(12.dp))
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.background),
-                    shape = RoundedCornerShape(8.dp)
-                ) {
-                    Column(modifier = Modifier.padding(12.dp)) {
-                        Text("Результат аналізу", color = MaterialTheme.colorScheme.primary, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                        Text("Розмір: ${result.imageWidth}×${result.imageHeight}", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp)
-                        Text("Знайдено облич: ${result.faces.size}", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp)
-                        result.faces.forEachIndexed { i, face ->
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                "Обличчя ${i + 1}: x=${face.x.toInt()}, y=${face.y.toInt()}, " +
-                                "w=${face.width.toInt()}, h=${face.height.toInt()}, " +
-                                "confidence=${"%.2f".format(face.confidence)}",
-                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f),
-                                fontSize = 11.sp
-                            )
+                photo1Uri?.let { uri ->
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Box(modifier = Modifier.fillMaxWidth().height(200.dp)) {
+                        AsyncImage(model = uri, contentDescription = "Фото 1", modifier = Modifier.fillMaxSize())
+                        analysis1?.let { result ->
+                            Canvas(modifier = Modifier.fillMaxSize()) {
+                                val scaleX = size.width / result.imageWidth.toFloat()
+                                val scaleY = size.height / result.imageHeight.toFloat()
+                                result.faces.forEach { face ->
+                                    drawRect(
+                                        color = BoundingBoxColor,
+                                        topLeft = Offset(face.x * scaleX, face.y * scaleY),
+                                        size = Size(face.width * scaleX, face.height * scaleY),
+                                        style = Stroke(width = 3f)
+                                    )
+                                }
+                            }
                         }
                     }
                 }
+
+                Spacer(modifier = Modifier.height(8.dp))
+                Button(
+                    onClick = onAnalyze1,
+                    modifier = Modifier.fillMaxWidth(),
+                    enabled = photo1Bitmap != null && !isAnalyzing1,
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary, contentColor = MaterialTheme.colorScheme.onPrimary)
+                ) { Text(if (isAnalyzing1) "АНАЛІЗУЮ…" else "АНАЛІЗУВАТИ ФОТО 1") }
+
+                if (isAnalyzing1) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                }
+                error1?.let { Spacer(modifier = Modifier.height(4.dp)); Text(it, color = Color(0xFFFF5252), fontSize = 12.sp) }
+                analysis1?.let { r ->
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text("Облич: ${r.faces.size} | ${r.imageWidth}×${r.imageHeight}", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp)
+                }
             }
         }
-    }
-}
 
-@Composable
-private fun PhotosSection(selectedPhotoUri: Uri?, onPickPhoto: () -> Unit) {
-    Card(
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        shape = RoundedCornerShape(12.dp),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Text("ФОТО", color = MaterialTheme.colorScheme.primary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-            Spacer(modifier = Modifier.height(8.dp))
-            Button(
-                onClick = onPickPhoto,
-                modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary)
-            ) {
-                Text("ІМПОРТУВАТИ ФОТО")
+        // Photo 2
+        Card(
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(modifier = Modifier.padding(16.dp)) {
+                Text("ФОТО 2 (для порівняння)", color = MaterialTheme.colorScheme.primary, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                Spacer(modifier = Modifier.height(8.dp))
+                Button(
+                    onClick = onPickPhoto2,
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary)
+                ) { Text("ВИБРАТИ ФОТО 2") }
+
+                photo2Uri?.let { uri ->
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Box(modifier = Modifier.fillMaxWidth().height(200.dp)) {
+                        AsyncImage(model = uri, contentDescription = "Фото 2", modifier = Modifier.fillMaxSize())
+                        analysis2?.let { result ->
+                            Canvas(modifier = Modifier.fillMaxSize()) {
+                                val scaleX = size.width / result.imageWidth.toFloat()
+                                val scaleY = size.height / result.imageHeight.toFloat()
+                                result.faces.forEach { face ->
+                                    drawRect(
+                                        color = BoundingBoxColor,
+                                        topLeft = Offset(face.x * scaleX, face.y * scaleY),
+                                        size = Size(face.width * scaleX, face.height * scaleY),
+                                        style = Stroke(width = 3f)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+                Button(
+                    onClick = onAnalyze2,
+                    modifier = Modifier.fillMaxWidth(),
+                    enabled = photo2Bitmap != null && !isAnalyzing2,
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary, contentColor = MaterialTheme.colorScheme.onPrimary)
+                ) { Text(if (isAnalyzing2) "АНАЛІЗУЮ…" else "АНАЛІЗУВАТИ ФОТО 2") }
+
+                if (isAnalyzing2) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                }
+                error2?.let { Spacer(modifier = Modifier.height(4.dp)); Text(it, color = Color(0xFFFF5252), fontSize = 12.sp) }
+                analysis2?.let { r ->
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text("Облич: ${r.faces.size} | ${r.imageWidth}×${r.imageHeight}", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp)
+                }
             }
-            selectedPhotoUri?.let { uri ->
-                Spacer(modifier = Modifier.height(12.dp))
-                AsyncImage(model = uri, contentDescription = "Фото", modifier = Modifier.fillMaxWidth().height(200.dp))
+        }
+
+        // Comparison
+        Card(
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(modifier = Modifier.padding(16.dp)) {
+                Text("ПОРІВНЯННЯ", color = MaterialTheme.colorScheme.primary, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                Spacer(modifier = Modifier.height(8.dp))
+                Button(
+                    onClick = onCompare,
+                    modifier = Modifier.fillMaxWidth(),
+                    enabled = analysis1 != null && analysis2 != null &&
+                            analysis1!!.faces.isNotEmpty() && analysis2!!.faces.isNotEmpty(),
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary)
+                ) { Text("ПОРІВНЯТИ ОБЛИЧЧЯ") }
+
+                similarityScore?.let { score ->
+                    Spacer(modifier = Modifier.height(12.dp))
+                    val percent = (score * 100).toInt()
+                    val label = when {
+                        percent >= 80 -> "Висока схожість"
+                        percent >= 60 -> "Середня схожість"
+                        percent >= 40 -> "Низька схожість"
+                        else -> "Схожість не виявлена"
+                    }
+                    Text("Коефіцієнт схожості: $percent%", color = MaterialTheme.colorScheme.primary, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                    Text(label, color = MaterialTheme.colorScheme.onSurface, fontSize = 14.sp)
+                    Spacer(modifier = Modifier.height(8.dp))
+                    LinearProgressIndicator(progress = { score.toFloat() }, modifier = Modifier.fillMaxWidth())
+                }
             }
         }
     }
@@ -459,7 +583,7 @@ private fun ModelsSection(
 }
 
 @Composable
-private fun ResultsSection(analysisResult: LocalFaceAnalysis?) {
+private fun ResultsSection(analysis1: LocalFaceAnalysis?, analysis2: LocalFaceAnalysis?, similarity: Double?) {
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         shape = RoundedCornerShape(12.dp),
@@ -468,24 +592,25 @@ private fun ResultsSection(analysisResult: LocalFaceAnalysis?) {
         Column(modifier = Modifier.padding(16.dp)) {
             Text("РЕЗУЛЬТАТИ", color = MaterialTheme.colorScheme.primary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
             Spacer(modifier = Modifier.height(8.dp))
-            if (analysisResult == null) {
+            if (analysis1 == null && analysis2 == null) {
                 Text("Немає результатів. Проаналізуйте фото в розділі «Пошук».", color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f), fontSize = 13.sp)
             } else {
-                Text("Облич знайдено: ${analysisResult.faces.size}", color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp)
-                analysisResult.faces.forEachIndexed { i, face ->
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Card(
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.background),
-                        shape = RoundedCornerShape(8.dp)
-                    ) {
-                        Column(modifier = Modifier.padding(12.dp)) {
-                            Text("Обличчя ${i + 1}", color = MaterialTheme.colorScheme.primary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                            Text("Позиція: (${face.x.toInt()}, ${face.y.toInt()})", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp)
-                            Text("Розмір: ${face.width.toInt()}×${face.height.toInt()}", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp)
-                            Text("Впевненість: ${"%.1f".format(face.confidence * 100)}%", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp)
-                            Text("Embedding: ${face.embedding.size} вимірів", color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f), fontSize = 11.sp)
-                        }
+                analysis1?.let { r ->
+                    Text("Фото 1: ${r.faces.size} облич | ${r.imageWidth}×${r.imageHeight}", color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp)
+                    r.faces.forEachIndexed { i, face ->
+                        Text("  Обличчя ${i + 1}: conf=${"%.2f".format(face.confidence)}, embedding=${face.embedding.size}d", color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f), fontSize = 11.sp)
                     }
+                }
+                analysis2?.let { r ->
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text("Фото 2: ${r.faces.size} облич | ${r.imageWidth}×${r.imageHeight}", color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp)
+                    r.faces.forEachIndexed { i, face ->
+                        Text("  Обличчя ${i + 1}: conf=${"%.2f".format(face.confidence)}, embedding=${face.embedding.size}d", color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f), fontSize = 11.sp)
+                    }
+                }
+                similarity?.let { score ->
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text("Схожість: ${"%.1f".format(score * 100)}%", color = MaterialTheme.colorScheme.primary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                 }
             }
         }
@@ -503,9 +628,9 @@ private fun DiagnosticsSection(context: Context) {
             Text("ДІАГНОСТИКА", color = MaterialTheme.colorScheme.primary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
             Spacer(modifier = Modifier.height(8.dp))
             val modelStatus = FaceModelManager.status(context)
-            Text("YuNet: ${if (modelStatus.yunetReady) "✅" else "❌"}", color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp)
-            Text("SFace: ${if (modelStatus.sfaceReady) "✅" else "❌"}", color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp)
-            Text("OpenCV: перевіряється при аналізі", color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f), fontSize = 12.sp)
+            Text("YuNet: ${if (modelStatus.yunetReady) "✅ готова" else "❌ відсутня"}", color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp)
+            Text("SFace: ${if (modelStatus.sfaceReady) "✅ готова" else "❌ відсутня"}", color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp)
+            Text("OpenCV: ініціалізується при аналізі", color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f), fontSize = 12.sp)
             Spacer(modifier = Modifier.height(12.dp))
             Button(
                 onClick = { /* Full diagnostics */ },

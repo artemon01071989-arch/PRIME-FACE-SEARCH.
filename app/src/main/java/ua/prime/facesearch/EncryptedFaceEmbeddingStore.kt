@@ -1,0 +1,207 @@
+package ua.prime.facesearch
+
+import android.content.Context
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.io.DataInputStream
+import java.io.DataOutputStream
+import java.io.File
+import java.security.KeyStore
+import java.util.UUID
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
+
+data class StoredFaceEmbedding(
+    val id: String,
+    val label: String,
+    val sourceDescription: String,
+    val createdAtMillis: Long,
+    val vector: FloatArray
+)
+
+data class FaceSearchHit(
+    val face: StoredFaceEmbedding,
+    val cosineSimilarity: Double
+)
+
+/**
+ * Stores only user-enrolled local face vectors. The file is encrypted with an
+ * AES-256-GCM key that is generated and retained by Android Keystore.
+ */
+object EncryptedFaceEmbeddingStore {
+    private const val KEY_ALIAS = "prime_face_search_embeddings_v1"
+    private const val FILE_NAME = "face_embeddings.enc"
+    private const val FILE_MAGIC = 0x50465345 // PFSE
+    private const val FORMAT_VERSION = 1
+    private const val MAX_RECORDS = 5000
+    private const val MAX_LABEL_LENGTH = 256
+    private const val MAX_VECTOR_LENGTH = 512
+    private val aad = "PRIME_FACE_SEARCH|encrypted-face-store|v1".toByteArray(Charsets.UTF_8)
+
+    fun enroll(
+        context: Context,
+        label: String,
+        sourceDescription: String,
+        vector: FloatArray
+    ): StoredFaceEmbedding {
+        require(label.isNotBlank() && label.length <= MAX_LABEL_LENGTH) { "Вкажіть коротку назву для локального запису." }
+        require(vector.isNotEmpty() && vector.size <= MAX_VECTOR_LENGTH && vector.all { it.isFinite() }) { "Некоректний вектор ознак." }
+        val records = loadAll(context).toMutableList()
+        require(records.size < MAX_RECORDS) { "Досягнуто ліміту локальних записів." }
+        val entry = StoredFaceEmbedding(
+            id = UUID.randomUUID().toString(),
+            label = label.trim(),
+            sourceDescription = sourceDescription.take(1024),
+            createdAtMillis = System.currentTimeMillis(),
+            vector = vector.copyOf()
+        )
+        records += entry
+        saveAll(context, records)
+        return entry
+    }
+
+    fun loadAll(context: Context): List<StoredFaceEmbedding> {
+        val file = storeFile(context)
+        if (!file.isFile) return emptyList()
+        require(file.length() in 32L..(16L * 1024 * 1024)) { "Файл локальної бази має некоректний розмір." }
+        val envelope = file.readBytes()
+        val input = DataInputStream(ByteArrayInputStream(envelope))
+        require(input.readInt() == FILE_MAGIC) { "Невідомий формат локальної бази." }
+        require(input.readUnsignedByte() == FORMAT_VERSION) { "Версія локальної бази не підтримується." }
+        val ivLength = input.readUnsignedByte()
+        require(ivLength == 12) { "Некоректний nonce AES-GCM." }
+        val iv = ByteArray(ivLength)
+        input.readFully(iv)
+        val ciphertext = ByteArray(input.available())
+        input.readFully(ciphertext)
+
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE, getOrCreateKey(), GCMParameterSpec(128, iv))
+        cipher.updateAAD(aad)
+        val plaintext = cipher.doFinal(ciphertext)
+        return decodeRecords(plaintext)
+    }
+
+    fun search(context: Context, queryVector: FloatArray, topK: Int = 20): List<FaceSearchHit> {
+        require(queryVector.isNotEmpty() && queryVector.all { it.isFinite() }) { "Некоректний пошуковий вектор." }
+        require(topK in 1..100) { "Top-K має бути від 1 до 100." }
+        return loadAll(context)
+            .asSequence()
+            .filter { it.vector.size == queryVector.size }
+            .map { FaceSearchHit(it, LocalFaceAnalyzer.cosineSimilarity(queryVector, it.vector)) }
+            .sortedByDescending { it.cosineSimilarity }
+            .take(topK)
+            .toList()
+    }
+
+    fun deleteAll(context: Context) {
+        // Remove both the committed vault and any interrupted-write temporary file
+        // before deleting the key. Never report success if file deletion failed.
+        val files = listOf(
+            storeFile(context),
+            File(context.filesDir, "$FILE_NAME.tmp")
+        )
+        files.forEach { file ->
+            if (file.exists()) {
+                check(file.delete()) { "Не вдалося видалити файл локальної бази: ${file.name}." }
+            }
+        }
+
+        val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        if (keyStore.containsAlias(KEY_ALIAS)) {
+            keyStore.deleteEntry(KEY_ALIAS)
+        }
+    }
+
+    private fun saveAll(context: Context, records: List<StoredFaceEmbedding>) {
+        require(records.size <= MAX_RECORDS) { "Забагато локальних записів." }
+        val plaintext = encodeRecords(records)
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey())
+        cipher.updateAAD(aad)
+        val ciphertext = cipher.doFinal(plaintext)
+        val iv = cipher.iv
+        require(iv.size == 12) { "Android Keystore повернув некоректний nonce AES-GCM." }
+
+        val envelope = ByteArrayOutputStream().use { bytes ->
+            DataOutputStream(bytes).use { output ->
+                output.writeInt(FILE_MAGIC)
+                output.writeByte(FORMAT_VERSION)
+                output.writeByte(iv.size)
+                output.write(iv)
+                output.write(ciphertext)
+            }
+            bytes.toByteArray()
+        }
+
+        val destination = storeFile(context)
+        val temporary = File(destination.parentFile, destination.name + ".tmp")
+        temporary.writeBytes(envelope)
+        if (!temporary.renameTo(destination)) {
+            destination.delete()
+            check(temporary.renameTo(destination)) { "Не вдалося атомарно зберегти зашифровану базу." }
+        }
+    }
+
+    private fun encodeRecords(records: List<StoredFaceEmbedding>): ByteArray {
+        return ByteArrayOutputStream().use { bytes ->
+            DataOutputStream(bytes).use { output ->
+                output.writeInt(records.size)
+                records.forEach { record ->
+                    require(record.vector.isNotEmpty() && record.vector.size <= MAX_VECTOR_LENGTH)
+                    output.writeUTF(record.id)
+                    output.writeUTF(record.label.take(MAX_LABEL_LENGTH))
+                    output.writeUTF(record.sourceDescription.take(1024))
+                    output.writeLong(record.createdAtMillis)
+                    output.writeInt(record.vector.size)
+                    record.vector.forEach(output::writeFloat)
+                }
+            }
+            bytes.toByteArray()
+        }
+    }
+
+    private fun decodeRecords(plaintext: ByteArray): List<StoredFaceEmbedding> {
+        val input = DataInputStream(ByteArrayInputStream(plaintext))
+        val count = input.readInt()
+        require(count in 0..MAX_RECORDS) { "Некоректна кількість записів у локальній базі." }
+        val records = ArrayList<StoredFaceEmbedding>(count)
+        repeat(count) {
+            val id = input.readUTF()
+            val label = input.readUTF()
+            val source = input.readUTF()
+            val created = input.readLong()
+            val vectorSize = input.readInt()
+            require(vectorSize in 1..MAX_VECTOR_LENGTH) { "Некоректний розмір вектора в локальній базі." }
+            val vector = FloatArray(vectorSize) { input.readFloat() }
+            records += StoredFaceEmbedding(id, label, source, created, vector)
+        }
+        require(input.available() == 0) { "У локальній базі знайдено зайві або пошкоджені дані." }
+        return records
+    }
+
+    private fun getOrCreateKey(): SecretKey {
+        val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        (keyStore.getKey(KEY_ALIAS, null) as? SecretKey)?.let { return it }
+
+        val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+        generator.init(
+            KeyGenParameterSpec.Builder(
+                KEY_ALIAS,
+                KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
+            )
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                .setKeySize(256)
+                .setRandomizedEncryptionRequired(true)
+                .build()
+        )
+        return generator.generateKey()
+    }
+
+    private fun storeFile(context: Context): File = File(context.filesDir, FILE_NAME)
+}

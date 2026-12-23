@@ -33,8 +33,8 @@ class FaceComparisonReportTest {
 
     @Test
     fun reportWithLowQualityShowsWarning() {
-        val a1 = analysis(100, 100, 5f, 5f, 0.1f)
-        val a2 = analysis(100, 100, 30f, 30f, 0.9f)
+        val a1 = analysis(100, 100, face(5f, 5f, 0.1f))
+        val a2 = analysis(100, 100, face(30f, 30f, 0.9f))
         val report = FaceComparisonReportBuilder.build(a1, a2)
         assertTrue(report.warnings.any { it.contains("якість фото 1") })
     }

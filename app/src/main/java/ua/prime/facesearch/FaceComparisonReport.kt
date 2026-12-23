@@ -24,8 +24,12 @@ data class FaceComparisonReport(
 object FaceComparisonReportBuilder {
 
     fun build(analysis1: LocalFaceAnalysis?, analysis2: LocalFaceAnalysis?): FaceComparisonReport {
-        val face1 = analysis1?.faces?.firstOrNull()
-        val face2 = analysis2?.faces?.firstOrNull()
+        val face1 = analysis1?.faces?.firstOrNull()?.let { lf ->
+        IndexedFace(lf.index, lf.x, lf.y, lf.width, lf.height, lf.confidence, lf.embedding)
+    }
+    val face2 = analysis2?.faces?.firstOrNull()?.let { lf ->
+        IndexedFace(lf.index, lf.x, lf.y, lf.width, lf.height, lf.confidence, lf.embedding)
+    }
         val detected1 = face1 != null
         val detected2 = face2 != null
 

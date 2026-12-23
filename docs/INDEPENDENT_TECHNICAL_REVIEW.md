@@ -139,3 +139,26 @@ The following integration blockers remain confirmed in the current HEAD:
 4. **Face score presentation remains misleading.** `FaceComparisonReportBuilder` uses only the first detected face and multiplies cosine similarity by 100 into a field named `similarityPercent`. It does include a caveat that the score is not proof of identity, but the field/display should not imply a calibrated probability.
 
 No runtime files on `fix/ci-setup` were modified by this review. This document update is isolated to `review/chatgpt-technical-findings`.
+
+
+## CI verification update — 2026-12-23, run #39
+
+The active branch `fix/ci-setup` is at commit `7724249235451380e3a2b67dbf6319ca7e038ec9`. Workflow [run #39](https://github.com/artemon01071989-arch/PRIME-FACE-SEARCH./actions/runs/51378080940) completed successfully:
+- Unit tests: passed.
+- Debug APK build: passed.
+- APK SHA-256 step: passed.
+- Artifact upload: passed.
+
+APK: `app/build/outputs/apk/debug/app-debug.apk`
+APK SHA-256: `5e34a92cd967c050b4906e3be6c34bb804cea83da94bf5dab20c1d9736ed2801`
+Artifact: `PRIME-FACE-SEARCH-debug`, 34,409,951 bytes; [download from run #39](https://github.com/artemon01071989-arch/PRIME-FACE-SEARCH./actions/runs/51378080940/artifacts/17683260300).
+
+This is CI evidence only. No physical Android device test is established by this run.
+
+A follow-up source inspection at the same active HEAD reconfirmed:
+- MainActivity still generates generic PAGE entries from URL templates and marks sources COMPLETED without HTTP requests.
+- Gallery import still uses `GetContent` with `*/*` and unconditionally labels imports as PHOTO; GalleryManager metadata remains in-memory only.
+- The two selected-photo states and picker callbacks exist, but the reviewed MainActivity still has no call to `LocalFaceAnalyzer.analyze` or `FaceComparisonReportBuilder.build`; `isComparing` remains only state, not a connected workflow.
+- The face report still selects first face only and stores cosine similarity × 100 as `similarityPercent`.
+
+These are open implementation blockers, not CI failures. Keep this review branch documentation-only; do not merge it into the Agent's active branch without coordination.

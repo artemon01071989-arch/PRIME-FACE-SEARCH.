@@ -28,7 +28,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -86,17 +85,25 @@ private fun PrimeFaceSearchApp() {
     var selectedTheme by remember { mutableStateOf(ThemeManager.getTheme(context)) }
     var notificationsEnabled by remember { mutableStateOf(ThemeManager.isNotificationsEnabled(context)) }
 
-    // Photo state
+    // Photo/face state
     var photoUri by remember { mutableStateOf<Uri?>(null) }
     var photoBitmap by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
     var analysis by remember { mutableStateOf<LocalFaceAnalysis?>(null) }
     var isAnalyzing by remember { mutableStateOf(false) }
     var photoError by remember { mutableStateOf<String?>(null) }
+    var comparison by remember { mutableStateOf<FaceComparisonReport?>(null) }
+
+    // Second photo for comparison
+    var photo2Uri by remember { mutableStateOf<Uri?>(null) }
+    var photo2Bitmap by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
+    var analysis2 by remember { mutableStateOf<LocalFaceAnalysis?>(null) }
+    var isAnalyzing2 by remember { mutableStateOf(false) }
+    var photo2Error by remember { mutableStateOf<String?>(null) }
+    var isComparing by remember { mutableStateOf(false) }
 
     // Model state
     var modelStatus by remember { mutableStateOf(FaceModelManager.status(context)) }
     var isDownloadingModels by remember { mutableStateOf(false) }
-    var downloadProgress by remember { mutableStateOf(0f) }
     var modelError by remember { mutableStateOf<String?>(null) }
 
     // Search state
@@ -105,6 +112,8 @@ private fun PrimeFaceSearchApp() {
     var searchResults by remember { mutableStateOf<AggregatedSearchResult?>(null) }
     var searchError by remember { mutableStateOf<String?>(null) }
     var astraResult by remember { mutableStateOf<AstraAi.AnalysisResult?>(null) }
+    var paginator by remember { mutableStateOf<ResultPaginator?>(null) }
+    var loadedPage by remember { mutableStateOf<PaginatedResult?>(null) }
 
     // Diagnostics state
     var deviceDiag by remember { mutableStateOf<DeviceDiagnostics?>(null) }
@@ -128,8 +137,23 @@ private fun PrimeFaceSearchApp() {
             photoUri = uri
             analysis = null
             photoError = null
+            comparison = null
             try { photoBitmap = decodeSelectedBitmap(context, uri) }
             catch (e: Exception) { photoError = e.message ?: "Помилка завантаження фото." }
+        }
+    }
+
+    // Second photo picker
+    val photoPicker2 = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            photo2Uri = uri
+            analysis2 = null
+            photo2Error = null
+            comparison = null
+            try { photo2Bitmap = decodeSelectedBitmap(context, uri) }
+            catch (e: Exception) { photo2Error = e.message ?: "Помилка завантаження фото." }
         }
     }
 
@@ -197,7 +221,7 @@ private fun PrimeFaceSearchApp() {
 
         when (selectedSection) {
             "home" -> HomeSection()
-            "search" -> UnifiedSearchSection(
+            "search" -> SearchSection(
                 query = searchQuery,
                 onQueryChange = { searchQuery = it },
                 isSearching = isSearching,
@@ -209,6 +233,8 @@ private fun PrimeFaceSearchApp() {
                         searchError = null
                         searchResults = null
                         astraResult = null
+                        paginator = null
+                        loadedPage = null
                         scope.launch {
                             try {
                                 val allResults = mutableListOf<SearchResultItem>()
@@ -229,8 +255,13 @@ private fun PrimeFaceSearchApp() {
                                     }
                                 }
                                 val (unique, removed) = SearchAggregator.deduplicate(allResults)
+                                val photos = unique.filter { it.type == SearchResultType.PHOTO }
+                                val videos = unique.filter { it.type == SearchResultType.VIDEO }
+                                val pag = ResultPaginator(photos, videos)
                                 searchResults = AggregatedSearchResult(unique, statuses, unique.size, removed)
                                 astraResult = AstraAi.analyze(unique)
+                                paginator = pag
+                                loadedPage = pag.loadNextPage()
                                 searchHistory.add(SearchHistoryEntry(
                                     id = System.currentTimeMillis().toString(),
                                     query = searchQuery,
@@ -251,8 +282,8 @@ private fun PrimeFaceSearchApp() {
                     }
                 }
             )
-            "models" -> ModelsSection(modelStatus, isDownloadingModels, downloadProgress, modelError, onDownload = {
-                isDownloadingModels = true; modelError = null; downloadProgress = 0f
+            "models" -> ModelsSection(modelStatus, isDownloadingModels, modelError, onInstall = {
+                isDownloadingModels = true; modelError = null
                 scope.launch {
                     try {
                         FaceModelManager.installBundledModels(context)
@@ -261,7 +292,17 @@ private fun PrimeFaceSearchApp() {
                     finally { isDownloadingModels = false }
                 }
             })
-            "results" -> UnifiedResultsSection(searchResults = searchResults, astra = astraResult)
+            "results" -> UnifiedResultsSection(
+                searchResults = searchResults,
+                astra = astraResult,
+                paginator = paginator,
+                loadedPage = loadedPage,
+                onShowMore = {
+                    paginator?.let { p ->
+                        loadedPage = p.loadNextPage()
+                    }
+                }
+            )
             "gallery" -> GallerySection(
                 items = galleryItems,
                 onImport = { galleryPicker.launch("*/*") },
@@ -320,7 +361,7 @@ private fun HomeSection() {
             Spacer(modifier = Modifier.height(8.dp))
             Text("Локальний пошук облич на основі YuNet та SFace. Усі дані обробляються на пристрої.", color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp)
             Spacer(modifier = Modifier.height(12.dp))
-            listOf("• Імпорт фотографій", "• Виявлення облич через YuNet", "• SFace embeddings", "• Порівняння облич", "• Пошук у 14 відкритих джерелах", "• AES-256-GCM шифрування", "• 8 тем оформлення", "• Центр діагностики").forEach {
+            listOf("• Імпорт фотографій", "• Виявлення облич через YuNet", "• SFace embeddings", "• Порівняння облич", "• Пошук у 14 відкритих джерелах", "• Deep Web index (Common Crawl, Wayback...)", "• AES-256-GCM шифрування", "• 8 тем оформлення", "• Центр діагностики").forEach {
                 Text(it, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f), fontSize = 12.sp, modifier = Modifier.padding(vertical = 2.dp))
             }
         }
@@ -328,7 +369,7 @@ private fun HomeSection() {
 }
 
 @Composable
-private fun UnifiedSearchSection(
+private fun SearchSection(
     query: String, onQueryChange: (String) -> Unit, isSearching: Boolean,
     result: AggregatedSearchResult?, error: String?, onSearch: () -> Unit
 ) {
@@ -388,23 +429,25 @@ private fun UnifiedSearchSection(
 }
 
 @Composable
-private fun ModelsSection(modelStatus: FaceModelStatus, isDownloading: Boolean, progress: Float, error: String?, onDownload: () -> Unit) {
+private fun ModelsSection(
+    modelStatus: FaceModelStatus, isInstalling: Boolean, error: String?, onInstall: () -> Unit
+) {
     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(16.dp)) {
             Text("МОДЕЛІ YuNet / SFace", color = MaterialTheme.colorScheme.primary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
             Spacer(modifier = Modifier.height(8.dp))
             Text("YuNet: ${if (modelStatus.yunetReady) "✅ готова" else "❌ відсутня"}", color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp)
             Text("SFace: ${if (modelStatus.sfaceReady) "✅ готова" else "❌ відсутня"}", color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp)
-            Text("Загальний розмір: ${modelStatus.totalBytes / 1024 / 1024} MB", color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f), fontSize = 12.sp)
+            Text("Розмір: ${modelStatus.totalBytes / 1024 / 1024} MB", color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f), fontSize = 12.sp)
             Spacer(modifier = Modifier.height(12.dp))
-            if (isDownloading) {
-                Text("Завантаження: ${(progress * 100).toInt()}%", color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp)
+            if (isInstalling) {
+                Text("Встановлення…", color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp)
                 Spacer(modifier = Modifier.height(4.dp))
-                LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
+                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
             } else {
-                Button(onClick = onDownload, modifier = Modifier.fillMaxWidth(), enabled = !modelStatus.ready,
+                Button(onClick = onInstall, modifier = Modifier.fillMaxWidth(), enabled = !modelStatus.ready,
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary)) {
-                    Text(if (modelStatus.ready) "МОДЕЛІ ЗАВАНТАЖЕНІ" else "ЗАВАНТАЖИТИ МОДЕЛІ")
+                    Text(if (modelStatus.ready) "МОДЕЛІ ВСТАНОВЛЕНІ" else "ВСТАНОВИТИ МОДЕЛІ")
                 }
             }
             error?.let { Spacer(modifier = Modifier.height(8.dp)); Text(it, color = StatusRed, fontSize = 13.sp) }
@@ -413,7 +456,13 @@ private fun ModelsSection(modelStatus: FaceModelStatus, isDownloading: Boolean, 
 }
 
 @Composable
-private fun UnifiedResultsSection(searchResults: AggregatedSearchResult?, astra: AstraAi.AnalysisResult?) {
+private fun UnifiedResultsSection(
+    searchResults: AggregatedSearchResult?,
+    astra: AstraAi.AnalysisResult?,
+    paginator: ResultPaginator?,
+    loadedPage: PaginatedResult?,
+    onShowMore: () -> Unit
+) {
     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(16.dp)) {
             Text("РЕЗУЛЬТАТИ ПОШУКУ", color = MaterialTheme.colorScheme.primary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
@@ -422,10 +471,36 @@ private fun UnifiedResultsSection(searchResults: AggregatedSearchResult?, astra:
                 Text("Немає результатів. Виконайте пошук у розділі «Пошук».", color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f), fontSize = 13.sp)
             } else {
                 Text("Унікальних результатів: ${searchResults.items.size}", color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp)
-                searchResults.items.take(10).forEach { item ->
+                // Photo/video pagination
+                loadedPage?.let { page ->
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text("Фото: ${page.displayedPhotoCount} / ${page.totalPhotos} | Відео: ${page.displayedVideoCount} / ${page.totalVideos}", color = MaterialTheme.colorScheme.primary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                     Spacer(modifier = Modifier.height(4.dp))
-                    Text("• ${item.title} (${item.source})", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text("  ${item.url}", color = MaterialTheme.colorScheme.primary, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    // Photo items
+                    Text("Фото:", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                    page.photos.take(10).forEach { item ->
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text("• ${item.title} (${item.source})", color = MaterialTheme.colorScheme.onSurface, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text("  ${item.url}", color = MaterialTheme.colorScheme.primary, fontSize = 9.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    // Video items
+                    Text("Відео:", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                    page.videos.take(5).forEach { item ->
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text("• ${item.title} (${item.source})", color = MaterialTheme.colorScheme.onSurface, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text("  ${item.url}", color = MaterialTheme.colorScheme.primary, fontSize = 9.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    if (paginator?.hasMore == true) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Button(onClick = onShowMore, modifier = Modifier.fillMaxWidth(),
+                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary)) {
+                            Text("ПОКАЗАТИ ЩЕ")
+                        }
+                    } else {
+                        Text("Більше результатів немає.", color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f), fontSize = 11.sp)
+                    }
+                } ?: run {
+                    Text("Завантаження початкової сторінки…", color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f), fontSize = 12.sp)
                 }
             }
             astra?.let { a ->
@@ -450,7 +525,9 @@ private fun UnifiedResultsSection(searchResults: AggregatedSearchResult?, astra:
 }
 
 @Composable
-private fun GallerySection(items: List<GalleryItem>, onImport: () -> Unit, onRemove: (String) -> Unit) {
+private fun GallerySection(
+    items: List<GalleryItem>, onImport: () -> Unit, onRemove: (String) -> Unit
+) {
     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(16.dp)) {
             Text("МОЇ МАТЕРІАЛИ", color = MaterialTheme.colorScheme.primary, fontSize = 16.sp, fontWeight = FontWeight.Bold)

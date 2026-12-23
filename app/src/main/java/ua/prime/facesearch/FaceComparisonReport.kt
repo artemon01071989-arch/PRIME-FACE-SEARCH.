@@ -75,7 +75,7 @@ object FaceComparisonReportBuilder {
 
     private fun assessQuality(analysis: LocalFaceAnalysis?, face: IndexedFace?): Int {
         if (analysis == null || face == null) return 0
-        var score = 50
+        var score = 30
         // Face size relative to image
         val faceArea = face.width * face.height
         val imageArea = analysis.imageWidth * analysis.imageHeight

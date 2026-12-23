@@ -102,3 +102,22 @@ For each completed item, provide:
 - explicit list of untested device/runtime scenarios.
 
 A green unit-test run is not evidence of on-device UI behavior.
+
+## CI follow-up — 2026-12-23
+
+The active branch `fix/ci-setup` still points to `07c3c0fcf1bed6b694fed8a07c37e67568a612e8`. Its latest workflow run at review time is [run #33](https://github.com/artemon01071989-arch/PRIME-FACE-SEARCH./actions/runs/51369494574), which failed during the **Run unit tests** step. The exact Kotlin compiler error from the job log is:
+
+```
+app/src/main/java/ua/prime/facesearch/MainActivity.kt:493:36
+Unresolved reference 'hasMore'
+```
+
+The APK build and artifact upload were skipped because unit-test compilation failed. The earlier successful run #32 belongs to parent commit `8aec0fd00fb5d83bd0ab94e33ec1ac71952ca9cb`, not the current branch HEAD. Therefore the current HEAD has no successful CI evidence or APK artifact from run #33.
+
+Required correction for the active implementation:
+1. Inspect the actual public API of `ResultPaginator` in `PaginatedResults.kt` and use its existing exhaustion property/method, or add a tested `hasMore` API consistently.
+2. Add/adjust a unit test covering the Results screen's pagination exhaustion state.
+3. Re-run the full workflow; confirm tests, APK build, SHA-256 calculation, and artifact upload all complete.
+4. Do not report run #32 as validation of commit `07c3c0f`.
+
+This follow-up is documentation only and does not modify the active development branch.

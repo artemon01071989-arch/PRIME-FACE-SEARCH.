@@ -255,9 +255,9 @@ private fun PrimeFaceSearchApp() {
                 isDownloadingModels = true; modelError = null; downloadProgress = 0f
                 scope.launch {
                     try {
-                        FaceModelManager.ensureModels(context) { _, d, t -> downloadProgress = if (t > 0) d.toFloat() / t.toFloat() else 0f }
+                        FaceModelManager.installBundledModels(context)
                         modelStatus = FaceModelManager.status(context)
-                    } catch (e: Exception) { modelError = e.message ?: "Помилка завантаження." }
+                    } catch (e: Exception) { modelError = e.message ?: "Помилка встановлення моделей." }
                     finally { isDownloadingModels = false }
                 }
             })

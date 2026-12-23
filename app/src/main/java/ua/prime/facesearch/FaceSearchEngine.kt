@@ -3,7 +3,7 @@ package ua.prime.facesearch
 /**
  * Result of a single-face search against the local library.
  */
-data class FaceSearchHit(
+data class IndexedFaceSearchHit(
     val photo: IndexedPhoto,
     val face: IndexedFace,
     val similarity: Double
@@ -28,14 +28,14 @@ object FaceSearchEngine {
         queryEmbedding: FloatArray,
         threshold: Double = 0.5,
         topK: Int = 0
-    ): List<FaceSearchHit> {
+    ): List<IndexedFaceSearchHit> {
         require(threshold in 0.0..1.0) { "Поріг має бути в діапазоні [0, 1]." }
-        val hits = mutableListOf<FaceSearchHit>()
+        val hits = mutableListOf<IndexedFaceSearchHit>()
         for (photo in library.indexedPhotos()) {
             for (face in photo.faces) {
                 val sim = LocalFaceAnalyzer.cosineSimilarity(queryEmbedding, face.embedding)
                 if (sim >= threshold) {
-                    hits.add(FaceSearchHit(photo, face, sim))
+                    hits.add(IndexedFaceSearchHit(photo, face, sim))
                 }
             }
         }
@@ -46,7 +46,7 @@ object FaceSearchEngine {
     /**
      * Group hits by photo so the UI can show "N matches in this photo".
      */
-    fun groupByPhoto(hits: List<FaceSearchHit>): Map<IndexedPhoto, List<FaceSearchHit>> =
+    fun groupByPhoto(hits: List<IndexedFaceSearchHit>): Map<IndexedPhoto, List<IndexedFaceSearchHit>> =
         hits.groupBy { it.photo }
 
     /**

@@ -32,10 +32,6 @@ class ResultPaginator(
     private val loadedPhotos = mutableListOf<SearchResultItem>()
     private val loadedVideos = mutableListOf<SearchResultItem>()
 
-    init {
-        loadNextPage()
-    }
-
     fun loadNextPage(): PaginatedResult {
         val photoEnd = (currentPhotoIndex + photoPageSize).coerceAtMost(allPhotos.size)
         val videoEnd = (currentVideoIndex + videoPageSize).coerceAtMost(allVideos.size)
@@ -63,7 +59,6 @@ class ResultPaginator(
         currentVideoIndex = 0
         loadedPhotos.clear()
         loadedVideos.clear()
-        loadNextPage()
     }
 
     fun getLoadedPhotos(): List<SearchResultItem> = loadedPhotos.toList()

@@ -115,7 +115,7 @@ Unresolved reference 'hasMore'
 The APK build and artifact upload were skipped because unit-test compilation failed. The earlier successful run #32 belongs to parent commit `8aec0fd00fb5d83bd0ab94e33ec1ac71952ca9cb`, not the current branch HEAD. Therefore the current HEAD has no successful CI evidence or APK artifact from run #33.
 
 Required correction for the active implementation:
-1. Inspect the actual public API of `ResultPaginator` in `PaginatedResults.kt` and use its existing exhaustion property/method, or add a tested `hasMore` API consistently.
+1. `hasMore` belongs to the returned `PaginatedResult`, not `ResultPaginator`. In `UnifiedResultsSection`, change `if (paginator?.hasMore == true)` to `if (page.hasMore)` (the code is already inside `loadedPage?.let { page -> ... }`). Alternatively, add a deliberate paginator-level API and test it, but the minimal correct fix is `page.hasMore`.
 2. Add/adjust a unit test covering the Results screen's pagination exhaustion state.
 3. Re-run the full workflow; confirm tests, APK build, SHA-256 calculation, and artifact upload all complete.
 4. Do not report run #32 as validation of commit `07c3c0f`.

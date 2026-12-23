@@ -490,7 +490,8 @@ private fun UnifiedResultsSection(
                         Text("• ${item.title} (${item.source})", color = MaterialTheme.colorScheme.onSurface, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text("  ${item.url}", color = MaterialTheme.colorScheme.primary, fontSize = 9.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
-                    if (paginator?.hasMore == true) {
+                    val pageLoaded = loadedPage != null
+                    if (pageLoaded && (paginator?.hasMore == true)) {
                         Spacer(modifier = Modifier.height(8.dp))
                         Button(onClick = onShowMore, modifier = Modifier.fillMaxWidth(),
                             colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary)) {

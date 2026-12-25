@@ -180,7 +180,8 @@ private fun PrimeFaceSearchApp() {
 
         val sections = listOf(
             "home" to "🏠 ГОЛОВНА",
-            "search" to "🔍 ПОШУК",
+            "face" to "👤 ПОШУК ОБЛИЧЧЯ",
+            "search" to "🔍 ВЕБПОШУК",
             "models" to "🤖 МОДЕЛІ",
             "results" to "📊 РЕЗУЛЬТАТИ",
             "gallery" to "📁 МАТЕРІАЛИ",
@@ -221,6 +222,7 @@ private fun PrimeFaceSearchApp() {
 
         when (selectedSection) {
             "home" -> HomeSection()
+            "face" -> FaceSearchScreen()
             "search" -> SearchSection(
                 query = searchQuery,
                 onQueryChange = { searchQuery = it },

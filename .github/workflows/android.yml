@@ -9,6 +9,7 @@ on:
   pull_request:
     branches:
       - main
+      - fix/ci-setup
   workflow_dispatch:
 
 permissions:

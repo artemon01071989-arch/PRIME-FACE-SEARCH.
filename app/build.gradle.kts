@@ -74,7 +74,7 @@ val downloadFaceModels by tasks.registering {
                 java.net.URL(url).openConnection().apply {
                     connectTimeout = 30_000
                     readTimeout = 120_000
-                    getInputStream().use { input -> temp.outputStream().buffered().use(input::copyTo) }
+                    getInputStream().use { input -> temp.outputStream().buffered().use { output -> input.copyTo(output) } }
                 }
                 val actualSha = sha256(temp)
                 check(actualSha == expectedSha) {

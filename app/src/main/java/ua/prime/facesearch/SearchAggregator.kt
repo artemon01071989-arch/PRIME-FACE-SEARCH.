@@ -127,7 +127,7 @@ object SearchAggregator {
             val imageResults = doc.select("a.iusc").mapNotNull { anchor ->
                 val metadata = anchor.attr("m")
                 val imageUrl = Regex("""\"murl\"\\s*:\\s*\"([^\"]+)\"""")
-                    .find(metadata)?.groupValues?.getOrNull(1)?.replace("\\\\/", "/")
+                    .find(metadata)?.groupValues?.getOrNull(1)?.replace("\\/", "/")
                 val title = Regex("""\"t\"\\s*:\\s*\"([^\"]+)\"""")
                     .find(metadata)?.groupValues?.getOrNull(1)?.takeIf { it.isNotBlank() }
                     ?: anchor.text().trim()

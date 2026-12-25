@@ -112,6 +112,7 @@ class SearchAggregatorTest {
         assertEquals(1, results.size)
         assertEquals("https://example.org/photo", results.first().url)
         assertEquals(SearchResultType.PHOTO, results.first().type)
+        assertEquals("https://images.example.org/thumb.jpg", results.first().thumbnailUrl)
     }
 
     @Test
@@ -121,6 +122,7 @@ class SearchAggregatorTest {
         val results = SearchAggregator.extractApiResults(source, json).orEmpty()
         assertEquals(1, results.size)
         assertEquals("https://commons.wikimedia.org/wiki/File:Portrait.jpg", results.first().url)
+        assertEquals("https://upload.wikimedia.org/thumb.jpg", results.first().thumbnailUrl)
     }
 
     @Test

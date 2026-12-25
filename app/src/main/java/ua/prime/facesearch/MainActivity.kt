@@ -601,6 +601,7 @@ private fun UnifiedResultsSection(
     loadedPage: PaginatedResult?,
     onShowMore: () -> Unit
 ) {
+    val context = LocalContext.current
     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(16.dp)) {
             Text("РЕЗУЛЬТАТИ ПОШУКУ", color = MaterialTheme.colorScheme.primary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
@@ -609,6 +610,20 @@ private fun UnifiedResultsSection(
                 Text("Немає результатів. Виконайте пошук у розділі «Пошук».", color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f), fontSize = 13.sp)
             } else {
                 Text("Унікальних результатів: ${searchResults.items.size}", color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp)
+                val pageItems = searchResults.items.filter {
+                    it.type == SearchResultType.PAGE || it.type == SearchResultType.PROFILE || it.type == SearchResultType.UNKNOWN
+                }
+                if (pageItems.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text("Вебсторінки:", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                    pageItems.take(20).forEach { item ->
+                        Text("• ${item.title} (${item.source})", color = MaterialTheme.colorScheme.primary, fontSize = 11.sp,
+                            maxLines = 2, overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.fillMaxWidth().clickable {
+                                runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(item.url))) }
+                            }.padding(vertical = 3.dp))
+                    }
+                }
                 // Photo/video pagination
                 loadedPage?.let { page ->
                     Spacer(modifier = Modifier.height(8.dp))
@@ -627,7 +642,8 @@ private fun UnifiedResultsSection(
                     page.videos.take(5).forEach { item ->
                         Spacer(modifier = Modifier.height(2.dp))
                         Text("• ${item.title} (${item.source})", color = MaterialTheme.colorScheme.onSurface, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text("  ${item.url}", color = MaterialTheme.colorScheme.primary, fontSize = 9.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text("  ${item.url}", color = MaterialTheme.colorScheme.primary, fontSize = 9.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.clickable { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(item.url))) } })
                     }
                     val p = paginator
                     if (p?.hasMore() == true) {

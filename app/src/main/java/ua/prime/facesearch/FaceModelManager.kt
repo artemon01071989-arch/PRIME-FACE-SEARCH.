@@ -33,10 +33,10 @@ object FaceModelManager {
         sha256 = "8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4"
     )
     private val sface = ModelSpec(
-        assetName = "face_recognition_sface_2021dec_int8bq.onnx",
-        fileName = "face_recognition_sface_2021dec_int8bq.onnx",
-        expectedBytes = 10667852L,
-        sha256 = "fb143eea07838aa532d1c95df5f69899974ea0140e1fba05e94204be13ed74ee"
+        assetName = "face_recognition_sface_2021dec.onnx",
+        fileName = "face_recognition_sface_2021dec.onnx",
+        expectedBytes = 38696353L,
+        sha256 = "0ba9fbfa01b5270c96627c4ef784da859931e02f04419c829e83484087c34e79"
     )
 
     fun status(context: Context): FaceModelStatus {
@@ -84,7 +84,7 @@ object FaceModelManager {
                 throw IllegalStateException("Не вдалося замінити файл моделі ${spec.fileName}.")
             }
             if (!temporary.renameTo(destination)) {
-                throw IllegalStateException("Не вдалося встановити модель ${spec.fileName}.")
+                throw IllegalStateException("Не вдалося встановити файл моделі ${spec.fileName}.")
             }
         } catch (error: Exception) {
             temporary.delete()

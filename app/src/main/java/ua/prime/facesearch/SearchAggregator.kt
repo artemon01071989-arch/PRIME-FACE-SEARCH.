@@ -204,7 +204,9 @@ object SearchAggregator {
                     val url = item.optString("foreign_landing_url").ifBlank { item.optString("url") }
                     if (!url.startsWith("https://") && !url.startsWith("http://")) return@mapNotNull null
                     SearchResultItem(url, item.optString("title").ifBlank { "Openverse image" }.take(240),
-                        source.name, SearchResultType.PHOTO, item.optString("creator").takeIf { it.isNotBlank() })
+                        source.name, SearchResultType.PHOTO,
+                        snippet = item.optString("creator").takeIf { it.isNotBlank() },
+                        thumbnailUrl = item.optString("thumbnail").takeIf { it.startsWith("https://") || it.startsWith("http://") })
                 }
             }
             "Wikimedia Commons" -> {
@@ -217,10 +219,14 @@ object SearchAggregator {
                         val url = page.optString("fullurl").ifBlank {
                             "https://commons.wikimedia.org/wiki/" + URLEncoder.encode(page.optString("title"), "UTF-8")
                         }
-                        if (url.startsWith("https://")) add(
-                            SearchResultItem(url, page.optString("title").removePrefix("File:").take(240),
-                                source.name, SearchResultType.PHOTO)
-                        )
+                        if (url.startsWith("https://")) {
+                            val imageInfo = page.optJSONArray("imageinfo")?.optJSONObject(0)
+                            val thumbnail = imageInfo?.optString("thumburl")?.takeIf {
+                                it.startsWith("https://") || it.startsWith("http://")
+                            }
+                            add(SearchResultItem(url, page.optString("title").removePrefix("File:").take(240),
+                                source.name, SearchResultType.PHOTO, thumbnailUrl = thumbnail))
+                        }
                     }
                 }
             }
@@ -273,7 +279,8 @@ object SearchAggregator {
                     ?: anchor.text().trim()
                 val valid = runCatching { java.net.URI(imageUrl) }.getOrNull()
                 if (valid?.scheme !in setOf("http", "https") || valid?.host.isNullOrBlank()) null
-                else SearchResultItem(valid.toString(), title.ifBlank { "Зображення" }.take(240), source.name, SearchResultType.PHOTO)
+                else SearchResultItem(valid.toString(), title.ifBlank { "Зображення" }.take(240),
+                    source.name, SearchResultType.PHOTO, thumbnailUrl = valid.toString())
             }
             if (imageResults.isNotEmpty()) return imageResults.distinctBy { it.url }
         }

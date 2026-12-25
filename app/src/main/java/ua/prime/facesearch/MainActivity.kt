@@ -122,6 +122,7 @@ private fun PrimeFaceSearchApp() {
     // Gallery state
     val galleryManager = remember { GalleryManager(context) }
     var galleryItems by remember { mutableStateOf(galleryManager.items) }
+    var galleryError by remember { mutableStateOf<String?>(null) }
 
     // History state
     val searchHistory = remember { SearchHistory() }
@@ -160,6 +161,7 @@ private fun PrimeFaceSearchApp() {
         contract = ActivityResultContracts.GetContent()
     ) { uri: Uri? ->
         if (uri != null) {
+            galleryError = null
             val mimeType = context.contentResolver.getType(uri).orEmpty().lowercase()
             val type = if (mimeType.startsWith("video/")) GalleryItemType.VIDEO else GalleryItemType.PHOTO
             val extension = when {
@@ -170,8 +172,12 @@ private fun PrimeFaceSearchApp() {
                 else -> if (type == GalleryItemType.VIDEO) "mp4" else "jpg"
             }
             val name = "${if (type == GalleryItemType.VIDEO) "video" else "photo"}_${System.currentTimeMillis()}.$extension"
-            galleryManager.import(uri, name, type)
-            galleryItems = galleryManager.refresh()
+            val imported = galleryManager.import(uri, name, type)
+            if (imported == null) {
+                galleryError = "Не вдалося імпортувати файл. Перевірте доступ до фото/відео та вільне місце."
+            } else {
+                galleryItems = galleryManager.refresh()
+            }
         }
     }
 
@@ -333,19 +339,26 @@ private fun PrimeFaceSearchApp() {
             )
             "gallery" -> GallerySection(
                 items = galleryItems,
+                error = galleryError,
                 onImport = { galleryPicker.launch("*/*") },
                 onOpen = { item ->
-                    val file = File(item.uri)
-                    if (file.isFile) {
+                    runCatching {
+                        val file = File(item.uri)
+                        check(file.isFile && file.canRead()) { "Файл відсутній або недоступний." }
                         val contentUri = androidx.core.content.FileProvider.getUriForFile(
                             context, "${context.packageName}.fileprovider", file
                         )
-                        val mime = if (item.type == GalleryItemType.VIDEO) "video/*" else "image/*"
+                        val extensionMime = android.webkit.MimeTypeMap.getSingleton()
+                            .getMimeTypeFromExtension(file.extension.lowercase())
+                        val fallbackMime = if (item.type == GalleryItemType.VIDEO) "video/*" else "image/*"
+                        val mime = extensionMime ?: fallbackMime
                         val viewIntent = Intent(Intent.ACTION_VIEW).apply {
                             setDataAndType(contentUri, mime)
                             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                         }
                         context.startActivity(Intent.createChooser(viewIntent, "Відкрити матеріал"))
+                    }.onFailure { error ->
+                        galleryError = "Не вдалося відкрити «${item.displayName}»: ${error.message ?: "немає сумісної програми"}"
                     }
                 },
                 onRemove = { id -> galleryManager.remove(id); galleryItems = galleryManager.refresh() }
@@ -686,7 +699,7 @@ private fun UnifiedResultsSection(
 
 @Composable
 private fun GallerySection(
-    items: List<GalleryItem>, onImport: () -> Unit, onOpen: (GalleryItem) -> Unit, onRemove: (String) -> Unit
+    items: List<GalleryItem>, error: String?, onImport: () -> Unit, onOpen: (GalleryItem) -> Unit, onRemove: (String) -> Unit
 ) {
     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(16.dp)) {
@@ -697,6 +710,7 @@ private fun GallerySection(
                 Text("ІМПОРТУВАТИ ФОТО/ВІДЕО")
             }
             Spacer(modifier = Modifier.height(8.dp))
+            error?.let { Text(it, color = StatusRed, fontSize = 12.sp) }
             if (items.isEmpty()) {
                 Text("Галерея порожня. Імпортуйте фото або відео.", color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f), fontSize = 13.sp)
             } else {

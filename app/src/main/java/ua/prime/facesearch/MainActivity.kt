@@ -184,7 +184,11 @@ private fun PrimeFaceSearchApp(
             photoError = null
             comparison = null
             try { photoBitmap = decodeSelectedBitmap(context, uri) }
-            catch (e: Exception) { photoError = e.message ?: "Помилка завантаження фото з Google Фото." }
+            catch (e: Exception) {
+                photoUri = null
+                photoBitmap = null
+                photoError = e.message ?: "Не вдалося прочитати вибране фото. Спробуйте інший файл."
+            }
         }
     }
 
@@ -204,7 +208,11 @@ private fun PrimeFaceSearchApp(
             photoError = null
             comparison = null
             try { photoBitmap = decodeSelectedBitmap(context, uri) }
-            catch (e: Exception) { photoError = e.message ?: "Не вдалося прочитати фото з Google Диска." }
+            catch (e: Exception) {
+                photoUri = null
+                photoBitmap = null
+                photoError = e.message ?: "Не вдалося прочитати фото з Google Диска. Спробуйте інший файл."
+            }
         }
     }
 
@@ -542,13 +550,13 @@ private fun FaceAnalysisSection(
             Spacer(Modifier.height(12.dp))
             Text("ФОТО ДЛЯ АНАЛІЗУ", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
             Button(onClick = onPickPrimary, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
-                Text(if (primaryUri == null) "ОБРАТИ З GOOGLE ФОТО / ГАЛЕРЕЇ" else "ЗАМІНИТИ ФОТО З GOOGLE ФОТО")
+                Text(if (primaryUri == null) "ОБРАТИ З ФОТОПІКЕРА" else "ЗАМІНИТИ ФОТО")
             }
             Button(onClick = onPickDrive, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
-                Text("ОБРАТИ ФОТО З GOOGLE ДИСКА")
+                Text("ВІДКРИТИ ФАЙЛ У GOOGLE ДИСКУ")
             }
             Text(
-                "Google Фото: дозвольте хмарні фото в системному Photo Picker. Google Диск: виберіть файл у вікні Диска.",
+                "Фото: системний Photo Picker (Google Фото покаже хмарні матеріали, якщо доступний як провайдер). Диск: виберіть окремий файл у провайдері Google Drive. Це не повний перегляд хмарного акаунта.",
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f), fontSize = 11.sp
             )
             primaryUri?.let { AsyncImage(model = it, contentDescription = "Перше вибране фото", modifier = Modifier.fillMaxWidth().height(180.dp)) }

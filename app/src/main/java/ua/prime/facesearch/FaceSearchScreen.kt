@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -60,7 +61,7 @@ fun FaceSearchScreen() {
     val library = remember { PhotoLibrary() }
 
     var modelsReady by remember { mutableStateOf(FaceModelManager.status(context).ready) }
-    var modelMessage by remember { mutableStateOf("Перевірка моделей YuNet + SFace… Потрібно близько 11 МБ.") }
+    var modelMessage by remember { mutableStateOf("Перевірка вбудованих моделей YuNet + SFace…") }
     var preparingModels by remember { mutableStateOf(true) }
 
     var queryUri by remember { mutableStateOf<Uri?>(null) }
@@ -89,7 +90,7 @@ fun FaceSearchScreen() {
                 FaceModelManager.installBundledModels(context.applicationContext)
             }
             modelsReady = result.ready
-            modelMessage = if (result.ready) "YuNet і SFace готові до роботи." else result.error ?: "Моделі не готові."
+            modelMessage = if (result.ready) "YuNet і SFace готові до роботи. Моделі перевірені локально." else result.error ?: "Моделі не готові."
         } catch (e: Exception) {
             modelsReady = false
             modelMessage = e.message ?: "Не вдалося підготувати моделі."
@@ -340,8 +341,12 @@ fun FaceSearchScreen() {
             Spacer(Modifier.height(6.dp))
             Text("Аналіз виконується на пристрої через OpenCV YuNet + SFace. Фото не надсилаються на сервер.", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp)
             Spacer(Modifier.height(10.dp))
-            Text(if (preparingModels) "Підготовка моделей YuNet + SFace…" else modelMessage, color = if (modelsReady) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error, fontSize = 12.sp)
-            Text("Статус моделей: " + if (modelsReady) "готові." else "потрібно близько 11 МБ." , color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f), fontSize = 11.sp)
+            Text(if (preparingModels) "Копіювання та перевірка моделей YuNet + SFace…" else modelMessage, color = if (modelsReady) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error, fontSize = 12.sp)
+            Text("Статус моделей: " + if (modelsReady) "готові, встановлені локально." else "вбудовані моделі потрібно скопіювати та перевірити (приблизно 10,9 МБ)." , color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f), fontSize = 11.sp)
+            if (preparingModels) {
+                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                Text("Копіювання та перевірка SHA-256. Інтернет не потрібен.", color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f), fontSize = 10.sp)
+            }
             Text(status, color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp)
             if (!modelsReady && !preparingModels) {
                 Button(onClick = {
@@ -350,7 +355,7 @@ fun FaceSearchScreen() {
                         try {
                             val result = withContext(Dispatchers.IO) { FaceModelManager.installBundledModels(context.applicationContext) }
                             modelsReady = result.ready
-                            modelMessage = result.error ?: "Моделі готові."
+                            modelMessage = result.error ?: "Моделі готові. Локальна перевірка успішна."
                         } catch (e: Exception) {
                             modelMessage = e.message ?: "Помилка встановлення моделей."
                         } finally { preparingModels = false }

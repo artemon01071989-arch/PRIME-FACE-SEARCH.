@@ -5,6 +5,14 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import java.io.IOException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
+import javax.net.ssl.SSLException
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.jsoup.Jsoup
@@ -16,6 +24,11 @@ import java.util.concurrent.TimeUnit
  * challenge page are reported as unavailable instead of fake successes.
  */
 object SearchAggregator {
+ 
+    // Avoid opening 31 simultaneous connections from a mobile device; bounded concurrency
+    // reduces connection resets and rate-limit spikes while keeping sources independent.
+    private val sourceConcurrency = Semaphore(permits = 6)
+
     data class SearchSource(
         val name: String,
         val urlTemplate: String,
@@ -83,12 +96,46 @@ object SearchAggregator {
         val outcomes = sources.map { source ->
             async(Dispatchers.IO) {
                 try {
-                    withTimeout(16_000) { searchSource(source, query) }
+                    sourceConcurrency.withPermit {
+                        withTimeout(18_000) { searchSource(source, query) }
+                    }
+                } catch (e: TimeoutCancellationException) {
+                    SourceSearchOutcome(
+                        emptyList(),
+                        SourceStatusUpdate(source.name, SourceStatus.UNAVAILABLE, 0,
+                            "Перевищено час очікування. Спробуйте відкрити джерело окремо.")
+                    )
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: UnknownHostException) {
+                    SourceSearchOutcome(
+                        emptyList(),
+                        SourceStatusUpdate(source.name, SourceStatus.UNAVAILABLE, 0,
+                            "Джерело не відповідає через DNS або мережеве з'єднання.")
+                    )
+                } catch (e: SocketTimeoutException) {
+                    SourceSearchOutcome(
+                        emptyList(),
+                        SourceStatusUpdate(source.name, SourceStatus.UNAVAILABLE, 0,
+                            "Джерело не відповіло вчасно.")
+                    )
+                } catch (e: SSLException) {
+                    SourceSearchOutcome(
+                        emptyList(),
+                        SourceStatusUpdate(source.name, SourceStatus.UNAVAILABLE, 0,
+                            "Не вдалося встановити захищене TLS-з'єднання.")
+                    )
+                } catch (e: IOException) {
+                    SourceSearchOutcome(
+                        emptyList(),
+                        SourceStatusUpdate(source.name, SourceStatus.UNAVAILABLE, 0,
+                            "Мережеве з'єднання відхилене або перерване.")
+                    )
                 } catch (e: Exception) {
                     SourceSearchOutcome(
                         emptyList(),
                         SourceStatusUpdate(source.name, SourceStatus.ERROR, 0,
-                            e.message?.take(180) ?: "Помилка запиту")
+                            e.message?.take(180) ?: "Помилка обробки відповіді.")
                     )
                 }
             }
@@ -114,10 +161,18 @@ object SearchAggregator {
 
         client.newCall(request).execute().use { response ->
             if (!response.isSuccessful) {
-                val status = if (response.code == 401 || response.code == 403 || response.code == 429)
+                val status = if (response.code in setOf(401, 403, 404, 410, 429, 451))
                     SourceStatus.UNAVAILABLE else SourceStatus.ERROR
+                val explanation = when (response.code) {
+                    401, 403 -> "Сайт заборонив автоматизований запит; відкрийте його в браузері."
+                    404, 410 -> "Пошуковий endpoint більше недоступний."
+                    429 -> "Сайт обмежив частоту запитів. Повторіть пізніше."
+                    451 -> "Сайт обмежив доступ у цьому регіоні."
+                    in 500..599 -> "Помилка на стороні сервера пошуку."
+                    else -> "HTTP ${response.code}: джерело не повернуло результат."
+                }
                 return SourceSearchOutcome(emptyList(), SourceStatusUpdate(
-                    source.name, status, 0, "HTTP ${response.code}"
+                    source.name, status, 0, explanation
                 ))
             }
             val html = response.body?.string().orEmpty()

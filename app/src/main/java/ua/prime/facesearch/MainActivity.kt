@@ -600,6 +600,15 @@ private fun GallerySection(
                 Text("Елементів: ${items.size}", color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp)
                 items.take(20).forEach { item ->
                     Row(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        if (item.type == GalleryItemType.PHOTO) {
+                            AsyncImage(
+                                model = File(item.uri),
+                                contentDescription = item.displayName,
+                                modifier = Modifier.size(64.dp).clip(RoundedCornerShape(6.dp))
+                            )
+                        } else {
+                            Text("▶", color = MaterialTheme.colorScheme.primary, fontSize = 22.sp, modifier = Modifier.padding(horizontal = 12.dp))
+                        }
                         Column(modifier = Modifier.weight(1f)) {
                             Text(item.displayName, color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text("${item.type} | ${item.sizeBytes / 1024} KB", color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f), fontSize = 10.sp)

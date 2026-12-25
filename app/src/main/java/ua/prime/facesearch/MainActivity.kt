@@ -382,7 +382,6 @@ private fun PrimeFaceSearchApp(
                         photoUri == null -> photoError = "Спочатку оберіть фото."
                         bitmap == null -> photoError = "Фото не вдалося декодувати. Оберіть його ще раз."
                         isAnalyzing -> Unit
-                        isDownloadingModels -> photoError = "Зачекайте завершення підготовки моделей YuNet і SFace."
                         else -> {
                             val operationId = faceOperationRequestId + 1
                             faceOperationRequestId = operationId
@@ -429,8 +428,6 @@ private fun PrimeFaceSearchApp(
                         first == null || second == null ->
                             photoError = "Одне з фото не вдалося прочитати. Оберіть його повторно."
                         isComparing -> Unit
-                        isDownloadingModels ->
-                            photoError = "Моделі YuNet і SFace ще готуються. Дочекайтеся завершення підготовки та натисніть порівняння ще раз."
                         else -> {
                             val operationId = faceOperationRequestId + 1
                             faceOperationRequestId = operationId
@@ -712,7 +709,7 @@ private fun FaceAnalysisSection(
                     when {
                         isLoadingPrimary -> "ЗАВАНТАЖУЮ ФОТО…"
                         isAnalyzing -> "АНАЛІЗУЮ ФОТО…"
-                        isInstalling -> "МОДЕЛІ ГОТУЮТЬСЯ — НАТИСНІТЬ ПІЗНІШЕ"
+                        isInstalling -> "МОДЕЛІ ГОТУЮТЬСЯ — АНАЛІЗ ЗАПУСТИТЬСЯ ПІСЛЯ ПІДГОТОВКИ"
                         !modelStatus.ready -> "ПІДГОТУВАТИ МОДЕЛІ ТА ЗНАЙТИ ОБЛИЧЧЯ"
                         else -> "ЗНАЙТИ ОБЛИЧЧЯ (YuNet + SFace)"
                     },
@@ -752,6 +749,7 @@ private fun FaceAnalysisSection(
                     when {
                         isLoadingPrimary || isLoadingSecondary -> "ЗАВАНТАЖЕННЯ ФОТО…"
                         isComparing -> "ПОРІВНЮЮ…"
+                        isInstalling -> "МОДЕЛІ ГОТУЮТЬСЯ — ПОРІВНЯННЯ ЗАПУСТИТЬСЯ ПІСЛЯ ПІДГОТОВКИ"
                         !modelStatus.ready -> "ПІДГОТУВАТИ МОДЕЛІ ТА ПОРІВНЯТИ"
                         else -> "ПОРІВНЯТИ СХОЖІСТЬ"
                     },

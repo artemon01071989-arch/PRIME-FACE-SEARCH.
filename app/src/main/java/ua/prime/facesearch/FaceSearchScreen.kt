@@ -380,6 +380,9 @@ private fun downloadFaceBitmap(rawUrl: String): Bitmap {
         require(connection.responseCode in 200..299) {
             "Сервер повернув HTTP ${connection.responseCode}."
         }
+        require(connection.url.protocol.equals("https", ignoreCase = true)) {
+            "Сервер перенаправив на незахищене HTTP-посилання. Завантаження скасовано."
+        }
         val contentType = connection.contentType?.substringBefore(';')?.trim()?.lowercase()
         require(contentType in setOf("image/jpeg", "image/png", "image/webp")) {
             "За посиланням не знайдено прямий файл JPG, PNG або WebP (отримано: ${contentType ?: "невідомий тип"})."

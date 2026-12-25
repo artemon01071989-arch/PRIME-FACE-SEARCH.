@@ -155,24 +155,22 @@ class SearchAggregatorTest {
 
 
     @Test
-    fun relevanceFilterDropsUnrelatedNavigationResults() {
+    fun preservesExtractedResultsWhenTitlesDoNotRepeatQueryTerms() {
         val items = listOf(
-            SearchResultItem("https://example.org/profile/jane-doe", "Jane Doe profile", "Bing", SearchResultType.PAGE),
-            SearchResultItem("https://example.net/weather", "Local weather forecast", "Google", SearchResultType.PAGE)
+            SearchResultItem("https://example.org/profile/123", "Public profile", "Bing", SearchResultType.PAGE),
+            SearchResultItem("https://example.net/archive/item", "Archived record", "Archive", SearchResultType.PAGE)
         )
-        val filtered = SearchAggregator.filterRelevant(items, "Jane Doe")
-        assertEquals(1, filtered.size)
-        assertEquals("Jane Doe profile", filtered.first().title)
+        val preserved = SearchAggregator.filterRelevant(items, "Jane Doe")
+        assertEquals(2, preserved.size)
     }
 
     @Test
-    fun relevanceFilterRequiresBothTermsForTwoWordQueries() {
+    fun preservesPartialNameMatchesInsteadOfDiscardingValidSearchResults() {
         val items = listOf(
             SearchResultItem("https://example.org/jane", "Jane's public page", "Bing", SearchResultType.PAGE),
             SearchResultItem("https://example.org/jane-doe", "Jane Doe profile", "Google", SearchResultType.PAGE)
         )
-        val filtered = SearchAggregator.filterRelevant(items, "Jane Doe")
-        assertEquals(1, filtered.size)
-        assertEquals("Jane Doe profile", filtered.first().title)
+        val preserved = SearchAggregator.filterRelevant(items, "Jane Doe")
+        assertEquals(2, preserved.size)
     }
 }

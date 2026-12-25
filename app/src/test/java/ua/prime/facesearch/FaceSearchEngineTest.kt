@@ -52,6 +52,49 @@ class FaceSearchEngineTest {
     }
 
     @Test
+    fun searchAllFindsMatchesForEveryReferenceFace() {
+        val lib = PhotoLibrary()
+        val photo = IndexedPhoto(
+            id = "group",
+            uri = "content://group",
+            displayName = "group.jpg",
+            importedAtMillis = 0L,
+            faces = listOf(
+                IndexedFace(1, 0f, 0f, 10f, 10f, 0.9f, floatArrayOf(1f, 0f)),
+                IndexedFace(2, 10f, 0f, 10f, 10f, 0.9f, floatArrayOf(0f, 1f))
+            ),
+            indexed = true
+        )
+        lib.add(photo)
+
+        val hits = FaceSearchEngine.searchAll(
+            lib,
+            listOf(floatArrayOf(1f, 0f), floatArrayOf(0f, 1f)),
+            threshold = 0.5,
+            topK = 100
+        )
+
+        assertEquals(2, hits.size)
+        assertTrue(hits.any { it.face.faceIndex == 1 })
+        assertTrue(hits.any { it.face.faceIndex == 2 })
+    }
+
+    @Test
+    fun searchAllDeduplicatesRepeatedMatches() {
+        val lib = PhotoLibrary()
+        lib.add(photo("a", floatArrayOf(1f, 0f)))
+
+        val hits = FaceSearchEngine.searchAll(
+            lib,
+            listOf(floatArrayOf(1f, 0f), floatArrayOf(0.99f, 0.01f)),
+            threshold = 0.5,
+            topK = 100
+        )
+
+        assertEquals(1, hits.size)
+    }
+
+    @Test
     fun removePhotoWorks() {
         val lib = PhotoLibrary()
         lib.add(photo("a", floatArrayOf(1f, 0f)))

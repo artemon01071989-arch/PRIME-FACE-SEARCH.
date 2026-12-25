@@ -156,9 +156,9 @@ private fun PrimeFaceSearchApp() {
         }
     }
 
-    // Gallery import picker
+    // Gallery import picker: restrict selection to supported visual media.
     val galleryPicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.GetContent()
+        contract = ActivityResultContracts.OpenDocument()
     ) { uri: Uri? ->
         if (uri != null) {
             galleryError = null
@@ -340,7 +340,7 @@ private fun PrimeFaceSearchApp() {
             "gallery" -> GallerySection(
                 items = galleryItems,
                 error = galleryError,
-                onImport = { galleryPicker.launch("*/*") },
+                onImport = { galleryPicker.launch(arrayOf("image/*", "video/*")) },
                 onOpen = { item ->
                     runCatching {
                         val file = File(item.uri)

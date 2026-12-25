@@ -304,7 +304,7 @@ object SearchAggregator {
             if (uri?.scheme !in setOf("http", "https") || host.isNullOrBlank() ||
                 (ownSearchPage && !allowedMediaTarget)) return@mapNotNull null
             // Preserve sparse/old results: missing or short titles are not grounds to discard a valid URL.
-            val displayTitle = title.ifBlank { uri.path?.takeIf { it.isNotBlank() } ?: host }
+            val displayTitle = title.ifBlank { uri.path?.trim('/')?.substringAfterLast('/')?.takeIf { it.isNotBlank() } ?: host }
             val snippet = anchor.parent()?.text()?.replace(Regex("\\s+"), " ")?.trim()
                 ?.takeIf { it.length > title.length + 8 }?.take(300)
             SearchResultItem(

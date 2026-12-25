@@ -119,6 +119,8 @@ private fun PrimeFaceSearchApp(
     var isAnalyzing2 by remember { mutableStateOf(false) }
     var photo2Error by remember { mutableStateOf<String?>(null) }
     var isComparing by remember { mutableStateOf(false) }
+    // Invalidates in-flight face operations whenever either selected photo changes.
+    var faceOperationRequestId by remember { mutableStateOf(0) }
 
     // Model state
     var modelStatus by remember { mutableStateOf(FaceModelManager.status(context)) }
@@ -169,6 +171,11 @@ private fun PrimeFaceSearchApp(
     // Decode selected media off the main thread so large/cloud-backed photos do not freeze
     // the Compose screen. Keep the URI visible and show an explicit loading state meanwhile.
     fun loadPrimaryPhoto(uri: Uri, failureMessage: String) {
+        faceOperationRequestId += 1
+        isAnalyzing = false
+        isComparing = false
+        comparisonText = null
+        analysis2 = null
         val requestId = primaryPhotoRequestId + 1
         primaryPhotoRequestId = requestId
         photoUri = uri
@@ -199,6 +206,11 @@ private fun PrimeFaceSearchApp(
     }
 
     fun loadSecondaryPhoto(uri: Uri) {
+        faceOperationRequestId += 1
+        isAnalyzing = false
+        isComparing = false
+        comparisonText = null
+        analysis2 = null
         val requestId = secondaryPhotoRequestId + 1
         secondaryPhotoRequestId = requestId
         photo2Uri = uri
@@ -371,6 +383,8 @@ private fun PrimeFaceSearchApp(
                         isAnalyzing -> Unit
                         isDownloadingModels -> photoError = "Зачекайте завершення підготовки моделей YuNet і SFace."
                         else -> {
+                            val operationId = faceOperationRequestId + 1
+                            faceOperationRequestId = operationId
                             isAnalyzing = true
                             photoError = null
                             scope.launch {
@@ -381,18 +395,25 @@ private fun PrimeFaceSearchApp(
                                             FaceModelManager.installBundledModels(context)
                                         }
                                     }
-                                    analysis = withContext(Dispatchers.Default) {
+                                    val result = withContext(Dispatchers.Default) {
                                         LocalFaceAnalyzer.analyze(context, bitmap)
                                     }
-                                    if (analysis?.faces.isNullOrEmpty()) {
-                                        photoError = "YuNet не знайшла обличчя на цьому фото. Спробуйте чіткіше фото, де обличчя добре видно."
+                                    if (faceOperationRequestId == operationId) {
+                                        analysis = result
+                                        if (result.faces.isEmpty()) {
+                                            photoError = "YuNet не знайшла обличчя на цьому фото. Спробуйте чіткіше фото, де обличчя добре видно."
+                                        }
                                     }
                                 } catch (e: Exception) {
-                                    photoError = e.message ?: "Помилка аналізу фото."
-                                    modelStatus = FaceModelManager.status(context)
+                                    if (faceOperationRequestId == operationId) {
+                                        photoError = e.message ?: "Помилка аналізу фото."
+                                        modelStatus = FaceModelManager.status(context)
+                                    }
                                 } finally {
-                                    isDownloadingModels = false
-                                    isAnalyzing = false
+                                    if (faceOperationRequestId == operationId) {
+                                        isDownloadingModels = false
+                                        isAnalyzing = false
+                                    }
                                 }
                             }
                         }
@@ -408,6 +429,8 @@ private fun PrimeFaceSearchApp(
                             photoError = "Одне з фото не вдалося прочитати. Оберіть його повторно."
                         isComparing -> Unit
                         else -> {
+                            val operationId = faceOperationRequestId + 1
+                            faceOperationRequestId = operationId
                             isComparing = true
                             photoError = null
                             photo2Error = null
@@ -432,15 +455,21 @@ private fun PrimeFaceSearchApp(
                                         }.maxOrNull() ?: 0.0
                                         Triple(a, b, best)
                                     }
-                                    analysis = pair.first
-                                    analysis2 = pair.second
-                                    comparisonText = "Найкраща схожість: ${(pair.third.coerceIn(0.0, 1.0) * 100).toInt()}%"
+                                    if (faceOperationRequestId == operationId) {
+                                        analysis = pair.first
+                                        analysis2 = pair.second
+                                        comparisonText = "Найкраща схожість: ${(pair.third.coerceIn(0.0, 1.0) * 100).toInt()}%"
+                                    }
                                 } catch (e: Exception) {
-                                    photoError = e.message ?: "Помилка порівняння."
-                                    modelStatus = FaceModelManager.status(context)
+                                    if (faceOperationRequestId == operationId) {
+                                        photoError = e.message ?: "Помилка порівняння."
+                                        modelStatus = FaceModelManager.status(context)
+                                    }
                                 } finally {
-                                    isDownloadingModels = false
-                                    isComparing = false
+                                    if (faceOperationRequestId == operationId) {
+                                        isDownloadingModels = false
+                                        isComparing = false
+                                    }
                                 }
                             }
                         }

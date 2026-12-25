@@ -100,7 +100,7 @@ object SearchAggregator {
             async(Dispatchers.IO) {
                 val outcome = try {
                     sourceConcurrency.withPermit {
-                        onSourceUpdate(SourceStatusUpdate(source.name, SourceStatus.SEARCHING))
+                        onSourceUpdate(SourceStatusUpdate(source.name, SourceStatus.SEARCHING), emptyList())
                         withTimeout(18_000) { searchSource(source, query) }
                     }
                 } catch (e: TimeoutCancellationException) {

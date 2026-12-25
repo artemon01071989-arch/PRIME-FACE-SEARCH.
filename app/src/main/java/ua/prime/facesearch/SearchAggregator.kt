@@ -306,11 +306,12 @@ object SearchAggregator {
                     ?.let { if (it.startsWith("//")) "https:$it" else it }
                     ?: return@mapNotNull null
                 val imageUri = runCatching { java.net.URI(rawImageUrl) }.getOrNull()
-                if (imageUri?.scheme !in setOf("http", "https") || imageUri.host.isNullOrBlank()) return@mapNotNull null
+                    ?.takeIf { it.scheme in setOf("http", "https") && !it.host.isNullOrBlank() }
+                    ?: return@mapNotNull null
                 val anchor = image.parents().firstOrNull { it.tagName() == "a" }
                 val landing = anchor?.absUrl("href")?.takeIf { candidate ->
                     val uri = runCatching { java.net.URI(candidate) }.getOrNull()
-                    uri?.scheme in setOf("http", "https") && !uri.host.isNullOrBlank() &&
+                    uri != null && uri.scheme in setOf("http", "https") && !uri.host.isNullOrBlank() &&
                         !uri.host.equals("google.com", true) &&
                         !uri.host.equals("www.google.com", true) &&
                         !uri.host.equals("duckduckgo.com", true) &&

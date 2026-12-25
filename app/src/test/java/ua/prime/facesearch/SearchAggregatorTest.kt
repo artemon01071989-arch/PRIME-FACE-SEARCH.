@@ -105,6 +105,40 @@ class SearchAggregatorTest {
     }
 
     @Test
+    fun googleImagesParserExtractsLazyLoadedThumbnailAndLandingPage() {
+        val source = SearchAggregator.SearchSource(
+            "Google Images",
+            "https://www.google.com/search?tbm=isch&q={query}",
+            SearchResultType.PHOTO
+        )
+        val document = org.jsoup.Jsoup.parse(
+            """<a href="https://example.org/photo"><img data-src="https://cdn.example.org/thumb.jpg" alt="Portrait"></a>""",
+            "https://www.google.com/search?tbm=isch&q=portrait"
+        )
+        val results = SearchAggregator.extractResults(document, source, "portrait")
+        assertEquals(1, results.size)
+        assertEquals("https://example.org/photo", results.first().url)
+        assertEquals("https://cdn.example.org/thumb.jpg", results.first().thumbnailUrl)
+        assertEquals(SearchResultType.PHOTO, results.first().type)
+    }
+
+    @Test
+    fun duckDuckGoImagesParserCanUseDirectImageWhenNoLandingPageExists() {
+        val source = SearchAggregator.SearchSource(
+            "DuckDuckGo Images",
+            "https://duckduckgo.com/?q={query}&iax=images&ia=images",
+            SearchResultType.PHOTO
+        )
+        val document = org.jsoup.Jsoup.parse(
+            """<img src="https://cdn.example.org/image.jpg" alt="Public image">"""
+        )
+        val results = SearchAggregator.extractResults(document, source, "portrait")
+        assertEquals(1, results.size)
+        assertEquals("https://cdn.example.org/image.jpg", results.first().url)
+        assertEquals("https://cdn.example.org/image.jpg", results.first().thumbnailUrl)
+    }
+
+    @Test
     fun openverseParserReturnsRealImageLandingLinks() {
         val source = SearchAggregator.SearchSource("Openverse Images", "https://api.openverse.org/v1/images/?q={query}", SearchResultType.PHOTO)
         val json = """{"results":[{"title":"Portrait","foreign_landing_url":"https://example.org/photo","url":"https://images.example.org/a.jpg","thumbnail":"https://images.example.org/thumb.jpg","creator":"Photographer"}]}"""

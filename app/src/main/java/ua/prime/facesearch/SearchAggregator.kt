@@ -141,33 +141,22 @@ object SearchAggregator {
             }
         }.awaitAll()
         val raw = outcomes.flatMap { it.items }
-        // HTML fallbacks often contain navigation links and unrelated anchors.
-        // Keep only results whose title/snippet/URL match the actual user query.
-        val relevant = filterRelevant(raw, query)
-        val (unique, removed) = deduplicate(relevant)
+        // Every adapter already submits the query to its own search endpoint.
+        // A second strict token filter here caused valid results to disappear when
+        // engines returned shortened titles, translated snippets, or opaque URLs.
+        // Keep extracted external results and only remove duplicate URLs.
+        val (unique, removed) = deduplicate(raw)
         SearchRunResult(unique, outcomes.map { it.status }, removed)
     }
 
-    internal fun filterRelevant(items: List<SearchResultItem>, query: String): List<SearchResultItem> {
-        val stopWords = setOf("the", "and", "for", "with", "from", "про", "для", "та", "або", "як", "що")
-        fun tokens(value: String): Set<String> = Regex("[\\p{L}\\p{N}]{2,}")
-            .findAll(value.lowercase(java.util.Locale.ROOT))
-            .map { it.value }
-            .filterNot { it in stopWords }
-            .toSet()
-
-        val queryTokens = tokens(query)
-        if (queryTokens.isEmpty()) return items
-        val minimumMatches = when {
-            queryTokens.size == 1 -> 1
-            queryTokens.size == 2 -> 2
-            else -> kotlin.math.ceil(queryTokens.size * 0.6).toInt().coerceAtLeast(2)
-        }
-        return items.filter { item ->
-            val searchable = tokens("${item.title} ${item.snippet.orEmpty()} ${item.url}")
-            queryTokens.count { it in searchable } >= minimumMatches
-        }
-    }
+    /**
+     * Kept for compatibility with tests/callers. Search engines already apply the
+     * query server-side; title-token filtering is unsafe for multilingual results,
+     * shortened titles and opaque archive URLs, so this intentionally preserves
+     * all valid external links extracted by the source adapter.
+     */
+    internal fun filterRelevant(items: List<SearchResultItem>, query: String): List<SearchResultItem> =
+        items
 
     private data class SourceSearchOutcome(
         val items: List<SearchResultItem>,

@@ -296,6 +296,37 @@ object SearchAggregator {
                     source.name, SearchResultType.PHOTO, thumbnailUrl = valid.toString())
             }
             if (imageResults.isNotEmpty()) return imageResults.distinctBy { it.url }
+
+            // Google/DDG image HTML does not use Bing's iusc metadata.
+            // Recover image URLs from lazy-loaded img elements and retain an
+            // external landing link when the surrounding anchor provides one.
+            val htmlImageResults = doc.select("img[src], img[data-src], img[data-iurl], img[data-original]").mapNotNull { image ->
+                val rawImageUrl = listOf("data-iurl", "data-src", "data-original", "src")
+                    .firstNotNullOfOrNull { key -> image.attr(key).takeIf { it.isNotBlank() } }
+                    ?.let { if (it.startsWith("//")) "https:$it" else it }
+                    ?: return@mapNotNull null
+                val imageUri = runCatching { java.net.URI(rawImageUrl) }.getOrNull()
+                if (imageUri?.scheme !in setOf("http", "https") || imageUri.host.isNullOrBlank()) return@mapNotNull null
+                val anchor = image.parents().firstOrNull { it.tagName() == "a" }
+                val landing = anchor?.absUrl("href")?.takeIf { candidate ->
+                    val uri = runCatching { java.net.URI(candidate) }.getOrNull()
+                    uri?.scheme in setOf("http", "https") && !uri.host.isNullOrBlank() &&
+                        !uri.host.equals("google.com", true) &&
+                        !uri.host.equals("www.google.com", true) &&
+                        !uri.host.equals("duckduckgo.com", true) &&
+                        !uri.host.equals("www.duckduckgo.com", true)
+                }
+                val title = image.attr("alt").ifBlank { anchor?.text()?.trim().orEmpty() }
+                    .ifBlank { "Зображення" }
+                SearchResultItem(
+                    url = landing ?: imageUri.toString(),
+                    title = title.take(240),
+                    source = source.name,
+                    type = SearchResultType.PHOTO,
+                    thumbnailUrl = imageUri.toString()
+                )
+            }.distinctBy { it.url.lowercase().trimEnd('/') }
+            if (htmlImageResults.isNotEmpty()) return htmlImageResults
         }
 
         val anchors = linkedSetOf<org.jsoup.nodes.Element>()

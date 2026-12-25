@@ -32,6 +32,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -136,6 +137,24 @@ private fun PrimeFaceSearchApp(
     // History state
     val searchHistory = remember { SearchHistory() }
     var historyEntries by remember { mutableStateOf(searchHistory.entries) }
+
+    // Install the models bundled in the APK automatically on first launch.
+    // This is an offline asset copy into app-private storage, not a network download.
+    LaunchedEffect(Unit) {
+        if (!modelStatus.ready) {
+            isDownloadingModels = true
+            modelError = null
+            try {
+                modelStatus = withContext(Dispatchers.IO) {
+                    FaceModelManager.installBundledModels(context)
+                }
+            } catch (error: Exception) {
+                modelError = error.message ?: "Не вдалося підготувати вбудовані моделі."
+            } finally {
+                isDownloadingModels = false
+            }
+        }
+    }
 
     // Photo picker
     val photoPicker = rememberLauncherForActivityResult(

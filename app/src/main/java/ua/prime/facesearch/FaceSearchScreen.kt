@@ -20,6 +20,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -38,6 +39,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
+import java.net.HttpURLConnection
+import java.net.URL
 
 @Composable
 fun FaceSearchScreen() {
@@ -50,6 +53,7 @@ fun FaceSearchScreen() {
     var preparingModels by remember { mutableStateOf(true) }
 
     var queryUri by remember { mutableStateOf<Uri?>(null) }
+    var imageUrl by remember { mutableStateOf("") }
     var queryBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var queryAnalysis by remember { mutableStateOf<LocalFaceAnalysis?>(null) }
     var comparisonUri by remember { mutableStateOf<Uri?>(null) }
@@ -95,6 +99,32 @@ fun FaceSearchScreen() {
                 } catch (e: Exception) {
                     error = e.message ?: "Не вдалося відкрити еталонне фото."
                 }
+            }
+        }
+    }
+
+    fun loadReferenceFromUrl() {
+        val submittedUrl = imageUrl.trim()
+        if (submittedUrl.isBlank()) {
+            error = "Вставте пряме HTTPS-посилання на файл зображення."
+            return
+        }
+        scope.launch {
+            working = true
+            error = null
+            try {
+                val bitmap = withContext(Dispatchers.IO) { downloadFaceBitmap(submittedUrl) }
+                queryBitmap?.takeIf { it !== comparisonBitmap }?.recycle()
+                queryBitmap = bitmap
+                queryUri = null
+                queryAnalysis = null
+                hits = emptyList()
+                comparisonReport = null
+                status = "Фото за посиланням завантажено. Натисніть «ЗНАЙТИ СХОЖІ ОБЛИЧЧЯ»."
+            } catch (e: Exception) {
+                error = e.message ?: "Не вдалося завантажити фото за посиланням."
+            } finally {
+                working = false
             }
         }
     }
@@ -264,6 +294,19 @@ fun FaceSearchScreen() {
             Text("1. ЕТАЛОННЕ ФОТО", color = MaterialTheme.colorScheme.primary, fontSize = 13.sp)
             Button(onClick = { queryPicker.launch(arrayOf("image/*")) }, enabled = !working, modifier = Modifier.fillMaxWidth()) { Text("ВИБРАТИ ФОТО ДЛЯ ПОШУКУ") }
             queryUri?.let { AsyncImage(model = it, contentDescription = "Еталонне фото", modifier = Modifier.size(112.dp).clip(RoundedCornerShape(8.dp))) }
+            OutlinedTextField(
+                value = imageUrl,
+                onValueChange = { imageUrl = it },
+                label = { Text("HTTPS-посилання на фото") },
+                placeholder = { Text("https://site.com/photo.jpg") },
+                singleLine = true,
+                enabled = !working,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Button(onClick = { loadReferenceFromUrl() }, enabled = !working && imageUrl.isNotBlank(), modifier = Modifier.fillMaxWidth()) {
+                Text("ЗАВАНТАЖИТИ ФОТО ЗА ПОСИЛАННЯМ")
+            }
+            Text("Потрібне пряме посилання на файл JPG, PNG або WebP. Посилання на сторінку сайту чи Google Photos не є прямим файлом.", color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f), fontSize = 10.sp)
 
             Spacer(Modifier.height(12.dp))
             Text("2. ЛОКАЛЬНА БАЗА ФОТО", color = MaterialTheme.colorScheme.primary, fontSize = 13.sp)
@@ -315,6 +358,60 @@ fun FaceSearchScreen() {
                 }
             }
         }
+    }
+}
+
+private fun downloadFaceBitmap(rawUrl: String): Bitmap {
+    val parsed = URL(rawUrl)
+    require(parsed.protocol.equals("https", ignoreCase = true)) {
+        "Для безпечного завантаження дозволені лише HTTPS-посилання."
+    }
+    require(parsed.host.isNotBlank() && parsed.userInfo == null) { "Некоректне посилання." }
+    val connection = (parsed.openConnection() as HttpURLConnection).apply {
+        instanceFollowRedirects = true
+        connectTimeout = 15_000
+        readTimeout = 30_000
+        requestMethod = "GET"
+        setRequestProperty("User-Agent", "PRIME-FACE-SEARCH/1.0")
+        setRequestProperty("Accept", "image/jpeg,image/png,image/webp")
+    }
+    try {
+        connection.connect()
+        require(connection.responseCode in 200..299) {
+            "Сервер повернув HTTP ${connection.responseCode}."
+        }
+        val contentType = connection.contentType?.substringBefore(';')?.trim()?.lowercase()
+        require(contentType in setOf("image/jpeg", "image/png", "image/webp")) {
+            "За посиланням не знайдено прямий файл JPG, PNG або WebP (отримано: ${contentType ?: "невідомий тип"})."
+        }
+        val declaredLength = connection.contentLengthLong
+        require(declaredLength <= 15L * 1024 * 1024) { "Фото завелике. Максимальний розмір — 15 МБ." }
+        val bytes = connection.inputStream.use { input ->
+            val output = java.io.ByteArrayOutputStream()
+            val buffer = ByteArray(16 * 1024)
+            var total = 0
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                total += count
+                require(total <= 15 * 1024 * 1024) { "Фото завелике. Максимальний розмір — 15 МБ." }
+                output.write(buffer, 0, count)
+            }
+            output.toByteArray()
+        }
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        require(bounds.outWidth > 0 && bounds.outHeight > 0) { "Посилання не містить коректного зображення." }
+        var sample = 1
+        while (bounds.outWidth / sample > 2048 || bounds.outHeight / sample > 2048) sample *= 2
+        val options = BitmapFactory.Options().apply {
+            inSampleSize = sample
+            inPreferredConfig = Bitmap.Config.ARGB_8888
+        }
+        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+            ?: throw IllegalStateException("Не вдалося декодувати фото за посиланням.")
+    } finally {
+        connection.disconnect()
     }
 }
 

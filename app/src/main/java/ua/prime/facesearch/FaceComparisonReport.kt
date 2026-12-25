@@ -24,31 +24,34 @@ data class FaceComparisonReport(
 object FaceComparisonReportBuilder {
 
     fun build(analysis1: LocalFaceAnalysis?, analysis2: LocalFaceAnalysis?): FaceComparisonReport {
-        val face1 = analysis1?.faces?.firstOrNull()?.let { lf ->
-        IndexedFace(lf.index, lf.x, lf.y, lf.width, lf.height, lf.confidence, lf.embedding)
-    }
-    val face2 = analysis2?.faces?.firstOrNull()?.let { lf ->
-        IndexedFace(lf.index, lf.x, lf.y, lf.width, lf.height, lf.confidence, lf.embedding)
-    }
-        val detected1 = face1 != null
-        val detected2 = face2 != null
+        val faces1 = analysis1?.faces.orEmpty()
+        val faces2 = analysis2?.faces.orEmpty()
+        val detected1 = faces1.isNotEmpty()
+        val detected2 = faces2.isNotEmpty()
 
-        val quality1 = assessQuality(analysis1, face1)
-        val quality2 = assessQuality(analysis2, face2)
+        // Use the same best-match-across-all-faces rule as the live comparison screen.
+        val bestPair = if (detected1 && detected2) {
+            faces1.flatMap { first ->
+                faces2.map { second ->
+                    Triple(first, second, LocalFaceAnalyzer.cosineSimilarity(first.embedding, second.embedding))
+                }
+            }.maxByOrNull { it.third }
+        } else null
+        val face1 = bestPair?.first ?: faces1.firstOrNull()
+        val face2 = bestPair?.second ?: faces2.firstOrNull()
+
+        val quality1 = assessQuality(analysis1, face1?.let { IndexedFace(it.index, it.x, it.y, it.width, it.height, it.confidence, it.embedding) })
+        val quality2 = assessQuality(analysis2, face2?.let { IndexedFace(it.index, it.x, it.y, it.width, it.height, it.confidence, it.embedding) })
 
         val warnings = mutableListOf<String>()
         if (!detected1) warnings.add("Обличчя на фото 1 не виявлено.")
         if (!detected2) warnings.add("Обличчя на фото 2 не виявлено.")
         if (quality1 < 40) warnings.add("Низька якість фото 1 (чіткість/розмір).")
         if (quality2 < 40) warnings.add("Низька якість фото 2 (чіткість/розмір).")
-        if (analysis1 != null && analysis1.faces.size > 1) warnings.add("На фото 1 виявлено кілька облич — використано перше.")
-        if (analysis2 != null && analysis2.faces.size > 1) warnings.add("На фото 2 виявлено кілька облич — використано перше.")
+        if (faces1.size > 1) warnings.add("На фото 1 кілька облич — перевірено всі пари.")
+        if (faces2.size > 1) warnings.add("На фото 2 кілька облич — перевірено всі пари.")
 
-        val similarity = if (detected1 && detected2) {
-            val raw = LocalFaceAnalyzer.cosineSimilarity(face1!!.embedding, face2!!.embedding)
-            (raw * 100).toInt().coerceIn(0, 100)
-        } else 0
-
+        val similarity = ((bestPair?.third ?: 0.0) * 100).toInt().coerceIn(0, 100)
         val reliability = when {
             !detected1 || !detected2 -> "Низька — обличчя не виявлено"
             quality1 < 40 || quality2 < 40 -> "Середня — низька якість фото"
@@ -56,15 +59,14 @@ object FaceComparisonReportBuilder {
             similarity >= 60 -> "Середня"
             else -> "Низька"
         }
-
         val explanation = buildExplanation(similarity, detected1, detected2, quality1, quality2, warnings)
 
         return FaceComparisonReport(
             similarityPercent = if (detected1 && detected2) similarity else 0,
             faceDetected1 = detected1,
             faceDetected2 = detected2,
-            faceCount1 = analysis1?.faces?.size ?: 0,
-            faceCount2 = analysis2?.faces?.size ?: 0,
+            faceCount1 = faces1.size,
+            faceCount2 = faces2.size,
             qualityScore1 = quality1,
             qualityScore2 = quality2,
             reliability = reliability,

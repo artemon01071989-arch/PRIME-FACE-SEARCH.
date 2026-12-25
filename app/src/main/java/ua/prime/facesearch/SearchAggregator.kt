@@ -156,7 +156,7 @@ object SearchAggregator {
             val title = anchor.text().replace(Regex("\\s+"), " ").trim()
             val uri = runCatching { java.net.URI(href) }.getOrNull()
             val host = uri?.host?.lowercase()?.removePrefix("www.")
-            val ownSearchPage = ownHosts.any { host == it || host.endsWith(".$it") }
+            val ownSearchPage = ownHosts.any { host == it || host?.endsWith(".$it") == true }
             val allowedMediaTarget =
                 (source.name == "YouTube" && host == "youtube.com" && uri?.path?.startsWith("/watch") == true) ||
                 (source.name == "Internet Archive" && host == "archive.org" && uri?.path?.startsWith("/details/") == true)

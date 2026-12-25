@@ -107,7 +107,7 @@ class SearchAggregatorTest {
     @Test
     fun openverseParserReturnsRealImageLandingLinks() {
         val source = SearchAggregator.SearchSource("Openverse Images", "https://api.openverse.org/v1/images/?q={query}", SearchResultType.PHOTO)
-        val json = """{"results":[{"title":"Portrait","foreign_landing_url":"https://example.org/photo","url":"https://images.example.org/a.jpg","creator":"Photographer"}]}"""
+        val json = """{"results":[{"title":"Portrait","foreign_landing_url":"https://example.org/photo","url":"https://images.example.org/a.jpg","thumbnail":"https://images.example.org/thumb.jpg","creator":"Photographer"}]}"""
         val results = SearchAggregator.extractApiResults(source, json).orEmpty()
         assertEquals(1, results.size)
         assertEquals("https://example.org/photo", results.first().url)
@@ -118,7 +118,7 @@ class SearchAggregatorTest {
     @Test
     fun wikimediaParserReturnsCommonsFilePages() {
         val source = SearchAggregator.SearchSource("Wikimedia Commons", "https://commons.wikimedia.org/w/api.php", SearchResultType.PHOTO)
-        val json = """{"query":{"pages":{"123":{"title":"File:Portrait.jpg","fullurl":"https://commons.wikimedia.org/wiki/File:Portrait.jpg"}}}}"""
+        val json = """{"query":{"pages":{"123":{"title":"File:Portrait.jpg","fullurl":"https://commons.wikimedia.org/wiki/File:Portrait.jpg","imageinfo":[{"thumburl":"https://upload.wikimedia.org/thumb.jpg"}]}}}}"""
         val results = SearchAggregator.extractApiResults(source, json).orEmpty()
         assertEquals(1, results.size)
         assertEquals("https://commons.wikimedia.org/wiki/File:Portrait.jpg", results.first().url)

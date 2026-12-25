@@ -141,8 +141,12 @@ object SearchAggregator {
             val title = anchor.text().replace(Regex("\\s+"), " ").trim()
             val uri = runCatching { java.net.URI(href) }.getOrNull()
             val host = uri?.host?.lowercase()?.removePrefix("www.")
+            val ownSearchPage = ownHosts.any { host == it || host.endsWith(".$it") }
+            val allowedMediaTarget =
+                (source.name == "YouTube" && host == "youtube.com" && uri?.path?.startsWith("/watch") == true) ||
+                (source.name == "Internet Archive" && host == "archive.org" && uri?.path?.startsWith("/details/") == true)
             if (uri?.scheme !in setOf("http", "https") || host.isNullOrBlank() ||
-                ownHosts.any { host == it || host.endsWith(".$it") } ||
+                (ownSearchPage && !allowedMediaTarget) ||
                 title.length < 4 || title.equals(query, ignoreCase = true)) return@mapNotNull null
             val snippet = anchor.parent()?.text()?.replace(Regex("\\s+"), " ")?.trim()
                 ?.takeIf { it.length > title.length + 8 }?.take(300)

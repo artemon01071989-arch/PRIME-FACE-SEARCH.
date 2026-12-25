@@ -32,7 +32,9 @@ object SearchAggregator {
     // These are the sources for which this app currently has real HTML parsers.
     val sources = listOf(
         SearchSource("DuckDuckGo", "https://html.duckduckgo.com/html/?q={query}"),
-        SearchSource("Bing", "https://www.bing.com/search?q={query}")
+        SearchSource("Bing", "https://www.bing.com/search?q={query}"),
+        SearchSource("Bing Images", "https://www.bing.com/images/search?q={query}"),
+        SearchSource("Bing Videos", "https://www.bing.com/videos/search?q={query}")
     )
 
     data class SearchBatch(
@@ -62,6 +64,8 @@ object SearchAggregator {
                             val parsed = when (source.name) {
                                 "DuckDuckGo" -> parseDuckDuckGo(document)
                                 "Bing" -> parseBing(document)
+                                "Bing Images" -> parseBingImages(document)
+                                "Bing Videos" -> parseBingVideos(document)
                                 else -> emptyList()
                             }
                             val items = parsed.distinctBy { it.url.lowercase().trimEnd('/') }
@@ -108,6 +112,39 @@ object SearchAggregator {
             val title = anchor.text().trim().ifBlank { return@mapNotNull null }
             val snippet = result.selectFirst("p")?.text()?.trim()
             SearchResultItem(url, title, "Bing", SearchResultType.PAGE, snippet = snippet)
+        }.take(20)
+
+    private fun parseBingImages(document: org.jsoup.nodes.Document): List<SearchResultItem> =
+        document.select("a.iusc").mapNotNull { anchor ->
+            val metadata = runCatching { org.json.JSONObject(anchor.attr("m")) }.getOrNull()
+                ?: return@mapNotNull null
+            val imageUrl = normalizeResultUrl(metadata.optString("murl")) ?: return@mapNotNull null
+            val title = metadata.optString("t").trim().ifBlank { anchor.attr("aria-label").trim() }
+                .ifBlank { return@mapNotNull null }
+            val pageUrl = normalizeResultUrl(metadata.optString("purl"))
+            SearchResultItem(
+                url = imageUrl,
+                title = title,
+                source = "Bing Images",
+                type = SearchResultType.PHOTO,
+                snippet = pageUrl
+            )
+        }.take(30)
+
+    private fun parseBingVideos(document: org.jsoup.nodes.Document): List<SearchResultItem> =
+        document.select("a.mc_vtvc, a.mc_vtvc__link, .mc_vtvc a").mapNotNull { anchor ->
+            val url = normalizeResultUrl(anchor.attr("href")) ?: return@mapNotNull null
+            val title = sequenceOf(anchor.attr("aria-label"), anchor.attr("title"), anchor.text())
+                .map { it.trim() }
+                .firstOrNull { it.isNotBlank() }
+                ?: return@mapNotNull null
+            SearchResultItem(
+                url = url,
+                title = title,
+                source = "Bing Videos",
+                type = SearchResultType.VIDEO,
+                snippet = anchor.selectFirst("img")?.attr("alt")
+            )
         }.take(20)
 
     private fun normalizeResultUrl(raw: String): String? {

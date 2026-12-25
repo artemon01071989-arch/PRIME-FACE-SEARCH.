@@ -133,7 +133,7 @@ object SearchAggregator {
 
     private fun parseBingVideos(document: org.jsoup.nodes.Document): List<SearchResultItem> =
         document.select("a.mc_vtvc, a.mc_vtvc__link, .mc_vtvc a").mapNotNull { anchor ->
-            val url = normalizeResultUrl(anchor.attr("href")) ?: return@mapNotNull null
+            val url = normalizeResultUrl(anchor.attr("href"), allowSearchHost = true) ?: return@mapNotNull null
             val title = sequenceOf(anchor.attr("aria-label"), anchor.attr("title"), anchor.text())
                 .map { it.trim() }
                 .firstOrNull { it.isNotBlank() }
@@ -147,13 +147,13 @@ object SearchAggregator {
             )
         }.take(20)
 
-    private fun normalizeResultUrl(raw: String): String? {
+    private fun normalizeResultUrl(raw: String, allowSearchHost: Boolean = false): String? {
         val value = raw.trim()
         if (!value.startsWith("https://", true) && !value.startsWith("http://", true)) return null
         val uri = runCatching { java.net.URI(value) }.getOrNull() ?: return null
         val host = uri.host?.lowercase() ?: return null
-        if (host == "duckduckgo.com" || host.endsWith(".duckduckgo.com") ||
-            host == "bing.com" || host.endsWith(".bing.com")) return null
+        if (!allowSearchHost && (host == "duckduckgo.com" || host.endsWith(".duckduckgo.com") ||
+            host == "bing.com" || host.endsWith(".bing.com"))) return null
         return uri.toASCIIString()
     }
 

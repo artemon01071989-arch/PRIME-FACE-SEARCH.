@@ -407,7 +407,7 @@ private fun PrimeFaceSearchApp(
                                     }
                                 } catch (e: Exception) {
                                     if (faceOperationRequestId == operationId) {
-                                        photoError = e.message ?: "Помилка аналізу фото."
+                                        photoError = "${e::class.java.simpleName}: ${e.message ?: "Помилка аналізу фото."}"
                                         modelStatus = FaceModelManager.status(context)
                                     }
                                 } finally {
@@ -429,6 +429,8 @@ private fun PrimeFaceSearchApp(
                         first == null || second == null ->
                             photoError = "Одне з фото не вдалося прочитати. Оберіть його повторно."
                         isComparing -> Unit
+                        isDownloadingModels ->
+                            photoError = "Моделі YuNet і SFace ще готуються. Дочекайтеся завершення підготовки та натисніть порівняння ще раз."
                         else -> {
                             val operationId = faceOperationRequestId + 1
                             faceOperationRequestId = operationId
@@ -463,7 +465,7 @@ private fun PrimeFaceSearchApp(
                                     }
                                 } catch (e: Exception) {
                                     if (faceOperationRequestId == operationId) {
-                                        photoError = e.message ?: "Помилка порівняння."
+                                        photoError = "${e::class.java.simpleName}: ${e.message ?: "Помилка порівняння."}"
                                         modelStatus = FaceModelManager.status(context)
                                     }
                                 } finally {
@@ -699,7 +701,7 @@ private fun FaceAnalysisSection(
             }
             Button(
                 onClick = onAnalyze,
-                enabled = primaryUri != null && primaryBitmap != null && !isLoadingPrimary && !isAnalyzing && !isInstalling,
+                enabled = primaryUri != null && primaryBitmap != null && !isLoadingPrimary && !isAnalyzing,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = MaterialTheme.colorScheme.primary,
@@ -745,7 +747,7 @@ private fun FaceAnalysisSection(
                     Text("Друге фото вибране, але не вдалося декодувати його для перегляду.", color = StatusRed, fontSize = 12.sp)
                 }
             }
-            Button(onClick = onCompare, enabled = primaryUri != null && secondaryUri != null && primaryBitmap != null && secondaryBitmap != null && !isLoadingPrimary && !isLoadingSecondary && !isComparing && !isInstalling, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
+            Button(onClick = onCompare, enabled = primaryUri != null && secondaryUri != null && primaryBitmap != null && secondaryBitmap != null && !isLoadingPrimary && !isLoadingSecondary && !isComparing, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
                 Text(
                     when {
                         isLoadingPrimary || isLoadingSecondary -> "ЗАВАНТАЖЕННЯ ФОТО…"

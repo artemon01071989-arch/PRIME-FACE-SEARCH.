@@ -241,11 +241,16 @@ fun FaceSearchScreen() {
                     status = "Обличчя виявлено (${analysis.faces.size}), але локальний індекс порожній. Спочатку додайте фото для пошуку."
                 } else {
                     val found = withContext(Dispatchers.Default) {
-                        FaceSearchEngine.search(library, analysis.faces.first().embedding, threshold = 0.50, topK = 100)
+                        FaceSearchEngine.searchAll(
+                            library,
+                            analysis.faces.map { it.embedding },
+                            threshold = 0.50,
+                            topK = 100
+                        )
                     }
                     hits = found
-                    status = if (found.isEmpty()) "Збігів із порогом 50% не знайдено. Перевірте якість фото або додайте інші зображення."
-                    else "Знайдено збігів: ${found.size}. Показано за спаданням косинусної схожості."
+                    status = if (found.isEmpty()) "Облич на еталонному фото: ${analysis.faces.size}. Збігів із порогом 50% не знайдено."
+                    else "Облич на еталонному фото: ${analysis.faces.size}. Унікальних збігів: ${found.size}. Показано за спаданням схожості."
                 }
             } catch (e: Exception) {
                 error = e.message ?: "Помилка аналізу або пошуку облич."
@@ -315,7 +320,11 @@ fun FaceSearchScreen() {
             Spacer(Modifier.height(12.dp))
             Text("1. ЕТАЛОННЕ ФОТО", color = MaterialTheme.colorScheme.primary, fontSize = 13.sp)
             Button(onClick = { queryPicker.launch(arrayOf("image/*")) }, enabled = !working, modifier = Modifier.fillMaxWidth()) { Text("ВИБРАТИ ФОТО ДЛЯ ПОШУКУ") }
-            queryUri?.let { AsyncImage(model = it, contentDescription = "Еталонне фото", modifier = Modifier.size(112.dp).clip(RoundedCornerShape(8.dp))) }
+            if (queryUri != null) {
+                AsyncImage(model = queryUri, contentDescription = "Еталонне фото", modifier = Modifier.size(112.dp).clip(RoundedCornerShape(8.dp)))
+            } else {
+                queryBitmap?.let { AsyncImage(model = it, contentDescription = "Еталонне фото з HTTPS-посилання", modifier = Modifier.size(112.dp).clip(RoundedCornerShape(8.dp))) }
+            }
             OutlinedTextField(
                 value = imageUrl,
                 onValueChange = { imageUrl = it },

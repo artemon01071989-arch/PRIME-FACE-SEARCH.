@@ -86,6 +86,61 @@ object EncryptedFaceEmbeddingStore {
         return decodeRecords(plaintext)
     }
 
+    /**
+     * Persist the app's local photo index in the same AES-256-GCM vault.
+     * One encrypted record is stored per detected face; photo URI/name/time
+     * are retained so the index can be reconstructed after an app restart.
+     */
+    fun replacePhotoIndex(context: Context, photos: List<IndexedPhoto>) {
+        val records = photos.flatMap { photo ->
+            require(photo.uri.isNotBlank() && photo.uri.length <= 1024) {
+                "Посилання на фото задовге для зашифрованого індексу."
+            }
+            require(photo.displayName.isNotBlank() && photo.displayName.length <= MAX_LABEL_LENGTH) {
+                "Назва фото задовга для зашифрованого індексу."
+            }
+            photo.faces.map { face ->
+                require(face.embedding.isNotEmpty() && face.embedding.size <= MAX_VECTOR_LENGTH &&
+                    face.embedding.all { it.isFinite() }) { "Некоректний вектор обличчя." }
+                StoredFaceEmbedding(
+                    id = UUID.randomUUID().toString(),
+                    label = photo.displayName,
+                    sourceDescription = photo.uri,
+                    createdAtMillis = photo.importedAtMillis,
+                    vector = face.embedding.copyOf()
+                )
+            }
+        }
+        require(records.size <= MAX_RECORDS) { "Досягнуто ліміт облич у зашифрованому індексі." }
+        saveAll(context, records)
+    }
+
+    /** Reconstruct the face-search library from the encrypted local vault. */
+    fun loadPhotoIndex(context: Context): List<IndexedPhoto> =
+        loadAll(context)
+            .groupBy { it.sourceDescription }
+            .map { (uri, records) ->
+                val first = records.first()
+                IndexedPhoto(
+                    id = uri,
+                    uri = uri,
+                    displayName = first.label,
+                    importedAtMillis = first.createdAtMillis,
+                    faces = records.mapIndexed { index, record ->
+                        IndexedFace(
+                            faceIndex = index,
+                            x = 0f,
+                            y = 0f,
+                            width = 0f,
+                            height = 0f,
+                            confidence = 0f,
+                            embedding = record.vector.copyOf()
+                        )
+                    },
+                    indexed = records.isNotEmpty()
+                )
+            }
+
     fun search(context: Context, queryVector: FloatArray, topK: Int = 20): List<FaceSearchHit> {
         require(queryVector.isNotEmpty() && queryVector.all { it.isFinite() }) { "Некоректний пошуковий вектор." }
         require(topK in 1..100) { "Top-K має бути від 1 до 100." }

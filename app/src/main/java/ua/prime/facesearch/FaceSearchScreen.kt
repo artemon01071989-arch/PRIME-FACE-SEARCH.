@@ -6,6 +6,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -98,7 +99,7 @@ fun FaceSearchScreen() {
         }
     }
 
-    val queryPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+    val queryPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) {
             try { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) { }
             scope.launch {
@@ -144,7 +145,7 @@ fun FaceSearchScreen() {
         }
     }
 
-    val comparisonPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+    val comparisonPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) {
             try { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) { }
             scope.launch {
@@ -161,7 +162,7 @@ fun FaceSearchScreen() {
         }
     }
 
-    val libraryPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+    val libraryPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) { uris ->
         if (uris.isNotEmpty()) {
             uris.forEach { uri ->
                 try { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) { }
@@ -241,11 +242,16 @@ fun FaceSearchScreen() {
                     status = "Обличчя виявлено (${analysis.faces.size}), але локальний індекс порожній. Спочатку додайте фото для пошуку."
                 } else {
                     val found = withContext(Dispatchers.Default) {
-                        FaceSearchEngine.search(library, analysis.faces.first().embedding, threshold = 0.50, topK = 100)
+                        FaceSearchEngine.searchAll(
+                            library,
+                            analysis.faces.map { it.embedding },
+                            threshold = 0.50,
+                            topK = 100
+                        )
                     }
                     hits = found
-                    status = if (found.isEmpty()) "Збігів із порогом 50% не знайдено. Перевірте якість фото або додайте інші зображення."
-                    else "Знайдено збігів: ${found.size}. Показано за спаданням косинусної схожості."
+                    status = if (found.isEmpty()) "Облич на еталонному фото: ${analysis.faces.size}. Збігів із порогом 50% не знайдено."
+                    else "Облич на еталонному фото: ${analysis.faces.size}. Унікальних збігів: ${found.size}. Показано за спаданням схожості."
                 }
             } catch (e: Exception) {
                 error = e.message ?: "Помилка аналізу або пошуку облич."
@@ -314,8 +320,12 @@ fun FaceSearchScreen() {
 
             Spacer(Modifier.height(12.dp))
             Text("1. ЕТАЛОННЕ ФОТО", color = MaterialTheme.colorScheme.primary, fontSize = 13.sp)
-            Button(onClick = { queryPicker.launch(arrayOf("image/*")) }, enabled = !working, modifier = Modifier.fillMaxWidth()) { Text("ВИБРАТИ ФОТО ДЛЯ ПОШУКУ") }
-            queryUri?.let { AsyncImage(model = it, contentDescription = "Еталонне фото", modifier = Modifier.size(112.dp).clip(RoundedCornerShape(8.dp))) }
+            Button(onClick = { queryPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }, enabled = !working, modifier = Modifier.fillMaxWidth()) { Text("ВИБРАТИ ФОТО ДЛЯ ПОШУКУ") }
+            if (queryUri != null) {
+                AsyncImage(model = queryUri, contentDescription = "Еталонне фото", modifier = Modifier.size(112.dp).clip(RoundedCornerShape(8.dp)))
+            } else {
+                queryBitmap?.let { AsyncImage(model = it, contentDescription = "Еталонне фото з HTTPS-посилання", modifier = Modifier.size(112.dp).clip(RoundedCornerShape(8.dp))) }
+            }
             OutlinedTextField(
                 value = imageUrl,
                 onValueChange = { imageUrl = it },
@@ -332,10 +342,11 @@ fun FaceSearchScreen() {
 
             Spacer(Modifier.height(12.dp))
             Text("2. ЛОКАЛЬНА БАЗА ФОТО", color = MaterialTheme.colorScheme.primary, fontSize = 13.sp)
-            Button(onClick = { libraryPicker.launch(arrayOf("image/*")) }, enabled = modelsReady && !working, modifier = Modifier.fillMaxWidth()) {
+            Button(onClick = { libraryPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }, enabled = modelsReady && !working, modifier = Modifier.fillMaxWidth()) {
                 Text(if (working) "ОБРОБКА…" else "ДОДАТИ ФОТО ДЛЯ ПОШУКУ")
             }
-            Text("В індексі: ${indexedPhotos.size} фото · ${indexedPhotos.sumOf { it.faceCount }} облич. Індекс зберігається в пам’яті поточного сеансу.", color = MaterialTheme.colorScheme.onSurface, fontSize = 11.sp)
+            Text("Відкривається системний Photo Picker: локальні фото та доступні хмарні джерела, зокрема Google Photos, якщо вони підключені на пристрої.", color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f), fontSize = 10.sp)
+            Text("В індексі: ${indexedPhotos.size} фото · ${indexedPhotos.sumOf { it.faceCount }} облич. Вектори зберігаються локально в зашифрованій базі.", color = MaterialTheme.colorScheme.onSurface, fontSize = 11.sp)
 
             Spacer(Modifier.height(12.dp))
             Button(onClick = { runFaceSearch() }, enabled = modelsReady && queryBitmap != null && !working, modifier = Modifier.fillMaxWidth()) {
@@ -344,7 +355,7 @@ fun FaceSearchScreen() {
 
             Spacer(Modifier.height(12.dp))
             Text("3. ПОРІВНЯННЯ ДВОХ ФОТО", color = MaterialTheme.colorScheme.primary, fontSize = 13.sp)
-            Button(onClick = { comparisonPicker.launch(arrayOf("image/*")) }, enabled = !working, modifier = Modifier.fillMaxWidth()) { Text("ВИБРАТИ ДРУГЕ ФОТО") }
+            Button(onClick = { comparisonPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }, enabled = !working, modifier = Modifier.fillMaxWidth()) { Text("ВИБРАТИ ДРУГЕ ФОТО") }
             comparisonUri?.let { AsyncImage(model = it, contentDescription = "Друге фото", modifier = Modifier.size(112.dp).clip(RoundedCornerShape(8.dp))) }
             Button(onClick = { runComparison() }, enabled = modelsReady && queryBitmap != null && comparisonBitmap != null && !working, modifier = Modifier.fillMaxWidth()) {
                 Text("ПОРІВНЯТИ СХОЖІСТЬ")
@@ -384,59 +395,84 @@ fun FaceSearchScreen() {
 }
 
 private fun downloadFaceBitmap(rawUrl: String): Bitmap {
-    val parsed = URL(rawUrl)
-    require(parsed.protocol.equals("https", ignoreCase = true)) {
+    var currentUrl = URL(rawUrl)
+    require(currentUrl.protocol.equals("https", ignoreCase = true)) {
         "Для безпечного завантаження дозволені лише HTTPS-посилання."
     }
-    require(parsed.host.isNotBlank() && parsed.userInfo == null) { "Некоректне посилання." }
-    val connection = (parsed.openConnection() as HttpURLConnection).apply {
-        instanceFollowRedirects = true
-        connectTimeout = 15_000
-        readTimeout = 30_000
-        requestMethod = "GET"
-        setRequestProperty("User-Agent", "PRIME-FACE-SEARCH/1.0")
-        setRequestProperty("Accept", "image/jpeg,image/png,image/webp")
-    }
-    try {
-        connection.connect()
-        require(connection.responseCode in 200..299) {
-            "Сервер повернув HTTP ${connection.responseCode}."
+    require(currentUrl.host.isNotBlank() && currentUrl.userInfo == null) { "Некоректне посилання." }
+
+    var redirects = 0
+    while (true) {
+        val connection = (currentUrl.openConnection() as HttpURLConnection).apply {
+            // Handle redirects ourselves so an HTTPS URL can never downgrade to HTTP.
+            instanceFollowRedirects = false
+            connectTimeout = 15_000
+            readTimeout = 30_000
+            requestMethod = "GET"
+            setRequestProperty("User-Agent", "PRIME-FACE-SEARCH/1.0")
+            setRequestProperty("Accept", "image/jpeg,image/png,image/webp")
         }
-        require(connection.url.protocol.equals("https", ignoreCase = true)) {
-            "Сервер перенаправив на незахищене HTTP-посилання. Завантаження скасовано."
-        }
-        val contentType = connection.contentType?.substringBefore(';')?.trim()?.lowercase()
-        require(contentType in setOf("image/jpeg", "image/png", "image/webp")) {
-            "За посиланням не знайдено прямий файл JPG, PNG або WebP (отримано: ${contentType ?: "невідомий тип"})."
-        }
-        val declaredLength = connection.contentLengthLong
-        require(declaredLength <= 15L * 1024 * 1024) { "Фото завелике. Максимальний розмір — 15 МБ." }
-        val bytes = connection.inputStream.use { input ->
-            val output = java.io.ByteArrayOutputStream()
-            val buffer = ByteArray(16 * 1024)
-            var total = 0
-            while (true) {
-                val count = input.read(buffer)
-                if (count < 0) break
-                total += count
-                require(total <= 15 * 1024 * 1024) { "Фото завелике. Максимальний розмір — 15 МБ." }
-                output.write(buffer, 0, count)
+        try {
+            connection.connect()
+            val responseCode = connection.responseCode
+            if (responseCode in 300..399) {
+                require(redirects < 5) { "Забагато перенаправлень під час завантаження фото." }
+                val location = connection.getHeaderField("Location")
+                    ?: throw IllegalStateException("Сервер повернув перенаправлення без адреси.")
+                val redirectedUrl = URL(currentUrl, location)
+                require(redirectedUrl.protocol.equals("https", ignoreCase = true)) {
+                    "Сервер перенаправив на незахищене HTTP-посилання. Завантаження скасовано."
+                }
+                require(redirectedUrl.host.isNotBlank() && redirectedUrl.userInfo == null) {
+                    "Сервер повернув некоректну адресу перенаправлення."
+                }
+                currentUrl = redirectedUrl
+                redirects++
+                continue
             }
-            output.toByteArray()
+
+            require(responseCode in 200..299) {
+                "Сервер повернув HTTP $responseCode."
+            }
+            val contentType = connection.contentType?.substringBefore(';')?.trim()?.lowercase()
+            require(contentType in setOf("image/jpeg", "image/png", "image/webp")) {
+                "За посиланням не знайдено прямий файл JPG, PNG або WebP (отримано: ${contentType ?: "невідомий тип"})."
+            }
+            val declaredLength = connection.contentLengthLong
+            require(declaredLength <= 15L * 1024 * 1024) {
+                "Фото завелике. Максимальний розмір — 15 МБ."
+            }
+            val bytes = connection.inputStream.use { input ->
+                val output = java.io.ByteArrayOutputStream()
+                val buffer = ByteArray(16 * 1024)
+                var total = 0
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    total += count
+                    require(total <= 15 * 1024 * 1024) {
+                        "Фото завелике. Максимальний розмір — 15 МБ."
+                    }
+                    output.write(buffer, 0, count)
+                }
+                output.toByteArray()
+            }
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+            require(bounds.outWidth > 0 && bounds.outHeight > 0) {
+                "Посилання не містить коректного зображення."
+            }
+            var sample = 1
+            while (bounds.outWidth / sample > 2048 || bounds.outHeight / sample > 2048) sample *= 2
+            val options = BitmapFactory.Options().apply {
+                inSampleSize = sample
+                inPreferredConfig = Bitmap.Config.ARGB_8888
+            }
+            return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+                ?: throw IllegalStateException("Не вдалося декодувати фото за посиланням.")
+        } finally {
+            connection.disconnect()
         }
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-        require(bounds.outWidth > 0 && bounds.outHeight > 0) { "Посилання не містить коректного зображення." }
-        var sample = 1
-        while (bounds.outWidth / sample > 2048 || bounds.outHeight / sample > 2048) sample *= 2
-        val options = BitmapFactory.Options().apply {
-            inSampleSize = sample
-            inPreferredConfig = Bitmap.Config.ARGB_8888
-        }
-        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
-            ?: throw IllegalStateException("Не вдалося декодувати фото за посиланням.")
-    } finally {
-        connection.disconnect()
     }
 }
 

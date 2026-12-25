@@ -21,6 +21,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -517,17 +519,33 @@ private fun UnifiedResultsSection(
                     Spacer(modifier = Modifier.height(4.dp))
                     // Photo items
                     Text("Фото:", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp, fontWeight = FontWeight.Medium)
-                    page.photos.take(10).forEach { item ->
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text("• ${item.title} (${item.source})", color = MaterialTheme.colorScheme.onSurface, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.clickable { onOpen(item.url) })
-                        Text("  ${item.url}", color = MaterialTheme.colorScheme.primary, fontSize = 9.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.clickable { onOpen(item.url) })
+                    page.photos.forEach { item ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth().clickable { onOpen(item.url) }.padding(vertical = 5.dp),
+                            horizontalArrangement = Arrangement.spacedBy(9.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            AsyncImage(
+                                model = item.url,
+                                contentDescription = item.title,
+                                modifier = Modifier.size(76.dp, 64.dp).clip(RoundedCornerShape(6.dp))
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(item.title, color = MaterialTheme.colorScheme.onSurface, fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                Text(item.source, color = MaterialTheme.colorScheme.primary, fontSize = 9.sp)
+                                Text(item.url, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f), fontSize = 8.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
                     }
                     // Video items
                     Text("Відео:", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp, fontWeight = FontWeight.Medium)
-                    page.videos.take(5).forEach { item ->
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text("• ${item.title} (${item.source})", color = MaterialTheme.colorScheme.onSurface, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.clickable { onOpen(item.url) })
-                        Text("  ${item.url}", color = MaterialTheme.colorScheme.primary, fontSize = 9.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.clickable { onOpen(item.url) })
+                    page.videos.forEach { item ->
+                        Column(
+                            modifier = Modifier.fillMaxWidth().clickable { onOpen(item.url) }.padding(vertical = 4.dp)
+                        ) {
+                            Text("▶ ${item.title} (${item.source})", color = MaterialTheme.colorScheme.onSurface, fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            Text(item.url, color = MaterialTheme.colorScheme.primary, fontSize = 9.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        }
                     }
                     val p = paginator
                     if (p?.hasMore() == true) {
@@ -583,6 +601,15 @@ private fun GallerySection(
                 Text("Елементів: ${items.size}", color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp)
                 items.take(20).forEach { item ->
                     Row(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        if (item.type == GalleryItemType.PHOTO) {
+                            AsyncImage(
+                                model = File(item.uri),
+                                contentDescription = item.displayName,
+                                modifier = Modifier.size(64.dp).clip(RoundedCornerShape(6.dp))
+                            )
+                        } else {
+                            Text("▶", color = MaterialTheme.colorScheme.primary, fontSize = 22.sp, modifier = Modifier.padding(horizontal = 12.dp))
+                        }
                         Column(modifier = Modifier.weight(1f)) {
                             Text(item.displayName, color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text("${item.type} | ${item.sizeBytes / 1024} KB", color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f), fontSize = 10.sp)

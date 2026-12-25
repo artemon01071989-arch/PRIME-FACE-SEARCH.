@@ -59,7 +59,22 @@ class SearchAggregatorTest {
     }
 
     @Test
-    fun sourcesListHas14Entries() {
-        assertEquals(14, SearchAggregator.sources.size)
+    fun sourcesListCoversWebImagesVideosAndArchive() {
+        assertTrue(SearchAggregator.sources.size >= 20)
+        assertTrue(SearchAggregator.sources.any { it.type == SearchResultType.PHOTO })
+        assertTrue(SearchAggregator.sources.any { it.type == SearchResultType.VIDEO })
+        assertTrue(SearchAggregator.sources.any { it.name == "Internet Archive" })
+    }
+
+    @Test
+    fun parserExtractsRealExternalResultLinks() {
+        val source = SearchAggregator.SearchSource("DuckDuckGo HTML", "https://html.duckduckgo.com/html/?q={query}")
+        val document = org.jsoup.Jsoup.parse(
+            """<div class="result"><a class="result__a" href="https://example.org/person">Example profile result</a></div>"""
+        )
+        val results = SearchAggregator.extractResults(document, source, "person")
+        assertEquals(1, results.size)
+        assertEquals("https://example.org/person", results.first().url)
+        assertEquals("Example profile result", results.first().title)
     }
 }

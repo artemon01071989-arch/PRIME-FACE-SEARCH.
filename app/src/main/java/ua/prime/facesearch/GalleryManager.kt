@@ -55,16 +55,23 @@ class GalleryManager(private val context: Context) {
 
     val items: List<GalleryItem> get() = _items.toList()
 
+    @Synchronized
     fun import(uri: Uri, displayName: String, type: GalleryItemType): GalleryItem? {
+        var temporaryFile: File? = null
         return try {
             val safeName = displayName.substringAfterLast('/')
                 .replace(Regex("[^A-Za-z0-9._-]"), "_")
                 .take(120)
                 .ifBlank { if (type == GalleryItemType.VIDEO) "video.mp4" else "photo.jpg" }
-            val destFile = File(storageDir, "${System.currentTimeMillis()}_$safeName")
-            context.contentResolver.openInputStream(uri)?.use { input ->
-                destFile.outputStream().use { output -> input.copyTo(output) }
-            } ?: return null
+            val destFile = File(storageDir, "${System.currentTimeMillis()}_${System.nanoTime()}_$safeName")
+            val input = context.contentResolver.openInputStream(uri) ?: return null
+            temporaryFile = File.createTempFile("gallery_import_", ".part", storageDir)
+            input.use { source ->
+                temporaryFile.outputStream().use { output -> source.copyTo(output) }
+            }
+            check(temporaryFile.length() > 0L) { "Вибраний файл порожній." }
+            check(temporaryFile.renameTo(destFile)) { "Не вдалося зберегти файл у сховищі програми." }
+            temporaryFile = null
             val item = GalleryItem(
                 id = destFile.name,
                 uri = destFile.absolutePath,
@@ -77,6 +84,8 @@ class GalleryManager(private val context: Context) {
             item
         } catch (e: Exception) {
             null
+        } finally {
+            temporaryFile?.delete()
         }
     }
 

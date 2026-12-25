@@ -8,6 +8,7 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -33,6 +34,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -322,10 +325,13 @@ fun FaceSearchScreen() {
             Spacer(Modifier.height(12.dp))
             Text("1. ЕТАЛОННЕ ФОТО", color = MaterialTheme.colorScheme.primary, fontSize = 13.sp)
             Button(onClick = { queryPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }, enabled = !working, modifier = Modifier.fillMaxWidth()) { Text("ВИБРАТИ ФОТО ДЛЯ ПОШУКУ") }
-            if (queryUri != null) {
-                AsyncImage(model = queryUri, contentDescription = "Еталонне фото", modifier = Modifier.size(112.dp).clip(RoundedCornerShape(8.dp)))
-            } else {
-                queryBitmap?.let { AsyncImage(model = it, contentDescription = "Еталонне фото з HTTPS-посилання", modifier = Modifier.size(112.dp).clip(RoundedCornerShape(8.dp))) }
+            queryBitmap?.let { bitmap ->
+                Image(
+                    bitmap = bitmap.asImageBitmap(),
+                    contentDescription = "Еталонне фото для пошуку",
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.size(160.dp).clip(RoundedCornerShape(8.dp))
+                )
             }
             OutlinedTextField(
                 value = imageUrl,
@@ -350,15 +356,22 @@ fun FaceSearchScreen() {
             Text("В індексі: ${indexedPhotos.size} фото · ${indexedPhotos.sumOf { it.faceCount }} облич. Вектори зберігаються локально в зашифрованій базі.", color = MaterialTheme.colorScheme.onSurface, fontSize = 11.sp)
 
             Spacer(Modifier.height(12.dp))
-            Button(onClick = { runFaceSearch() }, enabled = modelsReady && queryBitmap != null && !working, modifier = Modifier.fillMaxWidth()) {
+            Button(onClick = { runFaceSearch() }, enabled = queryBitmap != null && !working, modifier = Modifier.fillMaxWidth()) {
                 Text(if (working) "АНАЛІЗУЮ…" else "ЗНАЙТИ СХОЖІ ОБЛИЧЧЯ")
             }
 
             Spacer(Modifier.height(12.dp))
             Text("3. ПОРІВНЯННЯ ДВОХ ФОТО", color = MaterialTheme.colorScheme.primary, fontSize = 13.sp)
             Button(onClick = { comparisonPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }, enabled = !working, modifier = Modifier.fillMaxWidth()) { Text("ВИБРАТИ ДРУГЕ ФОТО") }
-            comparisonUri?.let { AsyncImage(model = it, contentDescription = "Друге фото", modifier = Modifier.size(112.dp).clip(RoundedCornerShape(8.dp))) }
-            Button(onClick = { runComparison() }, enabled = modelsReady && queryBitmap != null && comparisonBitmap != null && !working, modifier = Modifier.fillMaxWidth()) {
+            comparisonBitmap?.let { bitmap ->
+                Image(
+                    bitmap = bitmap.asImageBitmap(),
+                    contentDescription = "Друге фото для порівняння",
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.size(160.dp).clip(RoundedCornerShape(8.dp))
+                )
+            }
+            Button(onClick = { runComparison() }, enabled = queryBitmap != null && comparisonBitmap != null && !working, modifier = Modifier.fillMaxWidth()) {
                 Text("ПОРІВНЯТИ СХОЖІСТЬ")
             }
 

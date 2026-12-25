@@ -1,3 +1,6 @@
+import java.net.URL
+import java.security.MessageDigest
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -71,7 +74,7 @@ val downloadFaceModels by tasks.registering {
             val temp = dir.resolve("$name.download")
             if (!target.isFile || sha256(target) != expectedSha) {
                 temp.delete()
-                java.net.URL(url).openConnection().apply {
+                URL(url).openConnection().apply {
                     connectTimeout = 30_000
                     readTimeout = 120_000
                     getInputStream().use { input -> temp.outputStream().buffered().use { output -> input.copyTo(output) } }
@@ -90,7 +93,7 @@ val downloadFaceModels by tasks.registering {
 }
 
 fun sha256(file: File): String {
-    val digest = java.security.MessageDigest.getInstance("SHA-256")
+    val digest = MessageDigest.getInstance("SHA-256")
     file.inputStream().buffered().use { input ->
         val buffer = ByteArray(64 * 1024)
         while (true) {

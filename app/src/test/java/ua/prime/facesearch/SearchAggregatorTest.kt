@@ -78,6 +78,19 @@ class SearchAggregatorTest {
         assertEquals("Example profile result", results.first().title)
     }
     @Test
+    fun parserIgnoresNavigationAndFooterLinksOutsideSearchResultBlocks() {
+        val source = SearchAggregator.SearchSource("Google Web", "https://www.google.com/search?q={query}")
+        val document = org.jsoup.Jsoup.parse(
+            """<nav><a href="https://example.org/privacy">Privacy policy and settings</a></nav>
+               <footer><a href="https://example.org/contact">Contact and support information</a></footer>
+               <div class="g"><a href="https://example.org/match"><h3>Jane Doe public profile</h3></a></div>"""
+        )
+        val results = SearchAggregator.extractResults(document, source, "Jane Doe")
+        assertEquals(1, results.size)
+        assertEquals("https://example.org/match", results.single().url)
+    }
+
+    @Test
     fun parserPreservesShortTitlesAndInternetArchiveResults() {
         val source = SearchAggregator.SearchSource(
             "Internet Archive API",

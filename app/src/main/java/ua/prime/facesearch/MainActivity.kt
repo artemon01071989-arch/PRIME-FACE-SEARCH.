@@ -131,6 +131,8 @@ private fun PrimeFaceSearchApp(
     var searchQuery by remember { mutableStateOf("") }
     var isSearching by remember { mutableStateOf(false) }
     var searchResults by remember { mutableStateOf<AggregatedSearchResult?>(null) }
+    var liveSearchStatuses by remember { mutableStateOf(SearchAggregator.sources.map { SourceStatusUpdate(it.name, SourceStatus.PENDING) }) }
+    var liveSearchItems by remember { mutableStateOf(emptyList<SearchResultItem>()) }
     var searchError by remember { mutableStateOf<String?>(null) }
     var astraResult by remember { mutableStateOf<AstraAi.AnalysisResult?>(null) }
     var paginator by remember { mutableStateOf<ResultPaginator?>(null) }
@@ -487,13 +489,26 @@ private fun PrimeFaceSearchApp(
                         val submittedQuery = searchQuery.trim()
                         isSearching = true
                         searchError = null
-                        searchResults = null
+                        liveSearchStatuses = SearchAggregator.sources.map { SourceStatusUpdate(it.name, SourceStatus.PENDING) }
+                        liveSearchItems = emptyList()
+                        searchResults = AggregatedSearchResult(emptyList(), liveSearchStatuses, 0, 0)
                         astraResult = null
                         paginator = null
                         loadedPage = null
                         scope.launch {
                             try {
-                                val run = SearchAggregator.searchAll(submittedQuery)
+                                val run = SearchAggregator.searchAll(submittedQuery) { status, sourceItems ->
+                                    withContext(Dispatchers.Main.immediate) {
+                                        liveSearchStatuses = liveSearchStatuses.map { current ->
+                                            if (current.sourceName == status.sourceName) status else current
+                                        }
+                                        liveSearchItems = SearchAggregator.deduplicate(liveSearchItems + sourceItems).first
+                                        searchResults = AggregatedSearchResult(
+                                            liveSearchItems, liveSearchStatuses, liveSearchItems.size, 0
+                                        )
+                                    }
+                                }
+                                liveSearchStatuses = run.statuses
                                 val unique = run.items
                                 val photos = unique.filter { it.type == SearchResultType.PHOTO }
                                 val videos = unique.filter { it.type == SearchResultType.VIDEO }

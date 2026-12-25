@@ -517,17 +517,33 @@ private fun UnifiedResultsSection(
                     Spacer(modifier = Modifier.height(4.dp))
                     // Photo items
                     Text("Фото:", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp, fontWeight = FontWeight.Medium)
-                    page.photos.take(10).forEach { item ->
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text("• ${item.title} (${item.source})", color = MaterialTheme.colorScheme.onSurface, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.clickable { onOpen(item.url) })
-                        Text("  ${item.url}", color = MaterialTheme.colorScheme.primary, fontSize = 9.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.clickable { onOpen(item.url) })
+                    page.photos.forEach { item ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth().clickable { onOpen(item.url) }.padding(vertical = 5.dp),
+                            horizontalArrangement = Arrangement.spacedBy(9.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            AsyncImage(
+                                model = item.url,
+                                contentDescription = item.title,
+                                modifier = Modifier.size(76.dp, 64.dp).clip(RoundedCornerShape(6.dp))
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(item.title, color = MaterialTheme.colorScheme.onSurface, fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                Text(item.source, color = MaterialTheme.colorScheme.primary, fontSize = 9.sp)
+                                Text(item.url, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f), fontSize = 8.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
                     }
                     // Video items
                     Text("Відео:", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp, fontWeight = FontWeight.Medium)
-                    page.videos.take(5).forEach { item ->
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text("• ${item.title} (${item.source})", color = MaterialTheme.colorScheme.onSurface, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.clickable { onOpen(item.url) })
-                        Text("  ${item.url}", color = MaterialTheme.colorScheme.primary, fontSize = 9.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.clickable { onOpen(item.url) })
+                    page.videos.forEach { item ->
+                        Column(
+                            modifier = Modifier.fillMaxWidth().clickable { onOpen(item.url) }.padding(vertical = 4.dp)
+                        ) {
+                            Text("▶ ${item.title} (${item.source})", color = MaterialTheme.colorScheme.onSurface, fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            Text(item.url, color = MaterialTheme.colorScheme.primary, fontSize = 9.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        }
                     }
                     val p = paginator
                     if (p?.hasMore() == true) {

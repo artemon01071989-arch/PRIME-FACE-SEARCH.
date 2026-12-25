@@ -271,7 +271,8 @@ private fun PrimeFaceSearchApp() {
                                 isSearching = false
                             }
                         }
-                    },
+                    }
+                },
                 onOpen = { url ->
                     runCatching {
                         val target = Uri.parse(url)

@@ -59,7 +59,11 @@ class SearchAggregatorTest {
     }
 
     @Test
-    fun sourcesListHas14Entries() {
-        assertEquals(14, SearchAggregator.sources.size)
+    fun sourcesListContainsOnlyImplementedParsers() {
+        assertEquals(2, SearchAggregator.sources.size)
+        assertEquals(
+            setOf("DuckDuckGo", "Bing"),
+            SearchAggregator.sources.map { it.name }.toSet()
+        )
     }
 }

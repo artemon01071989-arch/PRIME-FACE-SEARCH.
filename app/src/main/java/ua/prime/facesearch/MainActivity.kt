@@ -68,21 +68,28 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
-            val context = LocalContext.current
-            val theme = ThemeManager.getTheme(context)
-            PrimeFaceSearchTheme(theme) {
-                PrimeFaceSearchApp()
+            var activeTheme by remember { mutableStateOf(ThemeManager.getTheme(this@MainActivity)) }
+            PrimeFaceSearchTheme(activeTheme) {
+                PrimeFaceSearchApp(
+                    selectedTheme = activeTheme,
+                    onThemeChange = { theme ->
+                        ThemeManager.setTheme(this@MainActivity, theme)
+                        activeTheme = theme
+                    }
+                )
             }
         }
     }
 }
 
 @Composable
-private fun PrimeFaceSearchApp() {
+private fun PrimeFaceSearchApp(
+    selectedTheme: AppTheme,
+    onThemeChange: (AppTheme) -> Unit
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var selectedSection by remember { mutableStateOf("home") }
-    var selectedTheme by remember { mutableStateOf(ThemeManager.getTheme(context)) }
     var notificationsEnabled by remember { mutableStateOf(ThemeManager.isNotificationsEnabled(context)) }
 
     // Photo/face state
@@ -163,8 +170,11 @@ private fun PrimeFaceSearchApp() {
         contract = ActivityResultContracts.GetContent()
     ) { uri: Uri? ->
         if (uri != null) {
-            val name = "photo_${System.currentTimeMillis()}.jpg"
-            galleryManager.import(uri, name, GalleryItemType.PHOTO)
+            val mimeType = context.contentResolver.getType(uri).orEmpty()
+            val type = if (mimeType.startsWith("video/")) GalleryItemType.VIDEO else GalleryItemType.PHOTO
+            val extension = if (type == GalleryItemType.VIDEO) "mp4" else "jpg"
+            val name = "import_${System.currentTimeMillis()}.$extension"
+            galleryManager.import(uri, name, type)
             galleryItems = galleryManager.items
         }
     }
@@ -400,7 +410,7 @@ private fun PrimeFaceSearchApp() {
             "history" -> HistorySectionFull(entries = historyEntries, onClear = { searchHistory.clear(); historyEntries = searchHistory.entries })
             "settings" -> SettingsSection(
                 selectedTheme = selectedTheme,
-                onThemeChange = { t -> selectedTheme = t; ThemeManager.setTheme(context, t) },
+                onThemeChange = onThemeChange,
                 notificationsEnabled = notificationsEnabled,
                 onNotificationsChange = { v -> notificationsEnabled = v; ThemeManager.setNotificationsEnabled(context, v) }
             )
@@ -498,6 +508,7 @@ private fun SearchSection(
     query: String, onQueryChange: (String) -> Unit, isSearching: Boolean,
     result: AggregatedSearchResult?, error: String?, onSearch: () -> Unit
 ) {
+    val context = LocalContext.current
     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(16.dp)) {
             Text("ЄДИНИЙ ПОШУК", color = MaterialTheme.colorScheme.primary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
@@ -540,7 +551,9 @@ private fun SearchSection(
                 Spacer(modifier = Modifier.height(8.dp))
                 Text("Результати:", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                 r.items.take(20).forEach { item ->
-                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.background), shape = RoundedCornerShape(6.dp), modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
+                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.background), shape = RoundedCornerShape(6.dp), modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp).clickable {
+                            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(item.url))) }
+                        }) {
                         Column(modifier = Modifier.padding(8.dp)) {
                             Text(item.title, color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(item.url, color = MaterialTheme.colorScheme.primary, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -606,7 +619,8 @@ private fun UnifiedResultsSection(
                     page.photos.take(10).forEach { item ->
                         Spacer(modifier = Modifier.height(2.dp))
                         Text("• ${item.title} (${item.source})", color = MaterialTheme.colorScheme.onSurface, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text("  ${item.url}", color = MaterialTheme.colorScheme.primary, fontSize = 9.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text("  ${item.url}", color = MaterialTheme.colorScheme.primary, fontSize = 9.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.clickable { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(item.url))) } })
                     }
                     // Video items
                     Text("Відео:", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp, fontWeight = FontWeight.Medium)

@@ -78,6 +78,22 @@ class SearchAggregatorTest {
         assertEquals("Example profile result", results.first().title)
     }
     @Test
+    fun parserPreservesShortTitlesAndInternetArchiveResults() {
+        val source = SearchAggregator.SearchSource(
+            "Internet Archive API",
+            "https://archive.org/advancedsearch.php"
+        )
+        val document = org.jsoup.Jsoup.parse(
+            """<div class="result"><a class="result__a" href="https://archive.org/details/public-item">A</a></div>
+               <div class="result"><a class="result__a" href="https://example.org/untitled"></a></div>"""
+        )
+        val results = SearchAggregator.extractResults(document, source, "query")
+        assertEquals(2, results.size)
+        assertTrue(results.any { it.url == "https://archive.org/details/public-item" })
+        assertTrue(results.any { it.url == "https://example.org/untitled" && it.title == "example.org" })
+    }
+
+    @Test
     fun apiSourcesIncludeAdditionalImageNewsResearchAndArchiveIndexes() {
         assertTrue(SearchAggregator.sources.size >= 31)
         val names = SearchAggregator.sources.map { it.name }.toSet()

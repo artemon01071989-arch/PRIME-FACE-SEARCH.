@@ -63,7 +63,7 @@ class SearchAggregatorTest {
         assertTrue(SearchAggregator.sources.size >= 20)
         assertTrue(SearchAggregator.sources.any { it.type == SearchResultType.PHOTO })
         assertTrue(SearchAggregator.sources.any { it.type == SearchResultType.VIDEO })
-        assertTrue(SearchAggregator.sources.any { it.name == "Internet Archive" })
+        assertTrue(SearchAggregator.sources.any { it.name == "Internet Archive API" })
     }
 
     @Test

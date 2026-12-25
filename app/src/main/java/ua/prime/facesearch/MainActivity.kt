@@ -276,18 +276,35 @@ private fun PrimeFaceSearchApp(
                 },
                 onAnalyze = {
                     val bitmap = photoBitmap
-                    if (bitmap != null && !isAnalyzing) {
-                        isAnalyzing = true
-                        photoError = null
-                        scope.launch {
-                            try {
-                                analysis = withContext(Dispatchers.Default) {
-                                    LocalFaceAnalyzer.analyze(context, bitmap)
+                    when {
+                        photoUri == null -> photoError = "Спочатку оберіть фото."
+                        bitmap == null -> photoError = "Фото не вдалося декодувати. Оберіть його ще раз."
+                        isAnalyzing -> Unit
+                        isDownloadingModels -> photoError = "Зачекайте завершення підготовки моделей YuNet і SFace."
+                        else -> {
+                            isAnalyzing = true
+                            photoError = null
+                            scope.launch {
+                                try {
+                                    if (!modelStatus.ready) {
+                                        isDownloadingModels = true
+                                        modelStatus = withContext(Dispatchers.IO) {
+                                            FaceModelManager.installBundledModels(context)
+                                        }
+                                    }
+                                    analysis = withContext(Dispatchers.Default) {
+                                        LocalFaceAnalyzer.analyze(context, bitmap)
+                                    }
+                                    if (analysis?.faces.isNullOrEmpty()) {
+                                        photoError = "YuNet не знайшла обличчя на цьому фото. Спробуйте чіткіше фото, де обличчя добре видно."
+                                    }
+                                } catch (e: Exception) {
+                                    photoError = e.message ?: "Помилка аналізу фото."
+                                    modelStatus = FaceModelManager.status(context)
+                                } finally {
+                                    isDownloadingModels = false
+                                    isAnalyzing = false
                                 }
-                            } catch (e: Exception) {
-                                photoError = e.message ?: "Помилка аналізу фото."
-                            } finally {
-                                isAnalyzing = false
                             }
                         }
                     }
@@ -483,8 +500,29 @@ private fun FaceAnalysisSection(
             Text("ФОТО ДЛЯ АНАЛІЗУ", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
             Button(onClick = onPickPrimary, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text(if (primaryUri == null) "ОБРАТИ ПЕРШЕ ФОТО" else "ЗАМІНИТИ ПЕРШЕ ФОТО") }
             primaryUri?.let { AsyncImage(model = it, contentDescription = "Перше вибране фото", modifier = Modifier.fillMaxWidth().height(180.dp)) }
-            Button(onClick = onAnalyze, enabled = primaryUri != null && modelStatus.ready && !isAnalyzing, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
-                Text(if (isAnalyzing) "АНАЛІЗУЮ…" else "ЗНАЙТИ ОБЛИЧЧЯ (YuNet + SFace)")
+            Button(
+                onClick = onAnalyze,
+                enabled = primaryUri != null && !isAnalyzing,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary
+                )
+            ) {
+                Text(
+                    when {
+                        isAnalyzing -> "АНАЛІЗУЮ ФОТО…"
+                        isInstalling -> "МОДЕЛІ ГОТУЮТЬСЯ — НАТИСНІТЬ ПІЗНІШЕ"
+                        !modelStatus.ready -> "ПІДГОТУВАТИ МОДЕЛІ ТА ЗНАЙТИ ОБЛИЧЧЯ"
+                        else -> "ЗНАЙТИ ОБЛИЧЧЯ (YuNet + SFace)"
+                    },
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                )
+            }
+            if (primaryUri == null) {
+                Text("Спочатку оберіть фото, щоб активувати аналіз.", color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f), fontSize = 12.sp)
             }
             primaryAnalysis?.let { result ->
                 Text("На першому фото знайдено облич: ${result.faces.size}", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold, fontSize = 13.sp)

@@ -91,64 +91,47 @@ object SearchAggregator {
         return source.urlTemplate.replace("{query}", encoded)
     }
 
-    suspend fun searchAll(query: String): SearchRunResult = coroutineScope {
+    suspend fun searchAll(
+        query: String,
+        onSourceUpdate: suspend (SourceStatusUpdate, List<SearchResultItem>) -> Unit = { _, _ -> }
+    ): SearchRunResult = coroutineScope {
         require(query.isNotBlank()) { "Введіть пошуковий запит." }
         val outcomes = sources.map { source ->
             async(Dispatchers.IO) {
-                try {
+                val outcome = try {
                     sourceConcurrency.withPermit {
+                        onSourceUpdate(SourceStatusUpdate(source.name, SourceStatus.SEARCHING))
                         withTimeout(18_000) { searchSource(source, query) }
                     }
                 } catch (e: TimeoutCancellationException) {
-                    SourceSearchOutcome(
-                        emptyList(),
-                        SourceStatusUpdate(source.name, SourceStatus.UNAVAILABLE, 0,
-                            "Перевищено час очікування. Спробуйте відкрити джерело окремо.")
-                    )
+                    SourceSearchOutcome(emptyList(), SourceStatusUpdate(source.name, SourceStatus.UNAVAILABLE, 0,
+                        "Перевищено час очікування. Спробуйте відкрити джерело окремо."))
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: UnknownHostException) {
-                    SourceSearchOutcome(
-                        emptyList(),
-                        SourceStatusUpdate(source.name, SourceStatus.UNAVAILABLE, 0,
-                            "Джерело не відповідає через DNS або мережеве з'єднання.")
-                    )
+                    SourceSearchOutcome(emptyList(), SourceStatusUpdate(source.name, SourceStatus.UNAVAILABLE, 0,
+                        "Джерело не відповідає через DNS або мережеве з'єднання."))
                 } catch (e: SocketTimeoutException) {
-                    SourceSearchOutcome(
-                        emptyList(),
-                        SourceStatusUpdate(source.name, SourceStatus.UNAVAILABLE, 0,
-                            "Джерело не відповіло вчасно.")
-                    )
+                    SourceSearchOutcome(emptyList(), SourceStatusUpdate(source.name, SourceStatus.UNAVAILABLE, 0,
+                        "Джерело не відповіло вчасно."))
                 } catch (e: SSLException) {
-                    SourceSearchOutcome(
-                        emptyList(),
-                        SourceStatusUpdate(source.name, SourceStatus.UNAVAILABLE, 0,
-                            "Не вдалося встановити захищене TLS-з'єднання.")
-                    )
+                    SourceSearchOutcome(emptyList(), SourceStatusUpdate(source.name, SourceStatus.UNAVAILABLE, 0,
+                        "Не вдалося встановити захищене TLS-з'єднання."))
                 } catch (e: IOException) {
-                    SourceSearchOutcome(
-                        emptyList(),
-                        SourceStatusUpdate(source.name, SourceStatus.UNAVAILABLE, 0,
-                            "Мережеве з'єднання відхилене або перерване.")
-                    )
+                    SourceSearchOutcome(emptyList(), SourceStatusUpdate(source.name, SourceStatus.UNAVAILABLE, 0,
+                        "Мережеве з'єднання відхилене або перерване."))
                 } catch (e: Exception) {
-                    SourceSearchOutcome(
-                        emptyList(),
-                        SourceStatusUpdate(source.name, SourceStatus.ERROR, 0,
-                            e.message?.take(180) ?: "Помилка обробки відповіді.")
-                    )
+                    SourceSearchOutcome(emptyList(), SourceStatusUpdate(source.name, SourceStatus.ERROR, 0,
+                        e.message?.take(180) ?: "Помилка обробки відповіді."))
                 }
+                onSourceUpdate(outcome.status, outcome.items)
+                outcome
             }
         }.awaitAll()
         val raw = outcomes.flatMap { it.items }
-        // Every adapter already submits the query to its own search endpoint.
-        // A second strict token filter here caused valid results to disappear when
-        // engines returned shortened titles, translated snippets, or opaque URLs.
-        // Keep extracted external results and only remove duplicate URLs.
         val (unique, removed) = deduplicate(raw)
         SearchRunResult(unique, outcomes.map { it.status }, removed)
     }
-
     /**
      * Kept for compatibility with tests/callers. Search engines already apply the
      * query server-side; title-token filtering is unsafe for multilingual results,

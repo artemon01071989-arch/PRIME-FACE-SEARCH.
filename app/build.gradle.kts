@@ -1,3 +1,8 @@
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+import java.security.MessageDigest
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -43,7 +48,7 @@ dependencies {
 }
 
 // Download the official OpenCV Zoo YuNet/SFace ONNX assets at build time.
-// SHA-256 and byte-length checks prevent HTML/LFS pointer files from entering the APK.
+// SHA-256 checks prevent HTML/LFS pointer files from entering the APK.
 val downloadFaceModels by tasks.registering {
     val assetsDir = layout.projectDirectory.dir("src/main/assets")
     val modelFiles = listOf(
@@ -64,10 +69,10 @@ val downloadFaceModels by tasks.registering {
         val directory = assetsDir.asFile
         check(directory.exists() || directory.mkdirs()) { "Cannot create app/src/main/assets for face models." }
         modelFiles.forEach { (fileName, url, expectedSha) ->
-            val destination = java.io.File(directory, fileName)
-            fun valid(file: java.io.File): Boolean {
+            val destination = File(directory, fileName)
+            fun valid(file: File): Boolean {
                 if (!file.isFile) return false
-                val digest = java.security.MessageDigest.getInstance("SHA-256")
+                val digest = MessageDigest.getInstance("SHA-256")
                 file.inputStream().buffered().use { input ->
                     val buffer = ByteArray(64 * 1024)
                     while (true) {
@@ -76,18 +81,21 @@ val downloadFaceModels by tasks.registering {
                         digest.update(buffer, 0, count)
                     }
                 }
-                return digest.digest().joinToString("") { "%02x".format(it) } == expectedSha
+                return digest.digest().joinToString("") { byte -> "%02x".format(byte) } == expectedSha
             }
             if (!valid(destination)) {
-                val temporary = java.io.File(directory, "$fileName.download")
+                val temporary = File(directory, "$fileName.download")
                 temporary.delete()
-                val connection = java.net.URL(url).openConnection().apply {
-                    connectTimeout = 30_000
-                    readTimeout = 120_000
-                    setRequestProperty("User-Agent", "PRIME-FACE-SEARCH-Android-Build")
-                }
-                connection.getInputStream().use { input ->
-                    temporary.outputStream().buffered().use { output -> input.copyTo(output) }
+                val connection = URL(url).openConnection() as HttpURLConnection
+                try {
+                    connection.connectTimeout = 30_000
+                    connection.readTimeout = 120_000
+                    connection.setRequestProperty("User-Agent", "PRIME-FACE-SEARCH-Android-Build")
+                    connection.inputStream.use { input ->
+                        temporary.outputStream().buffered().use { output -> input.copyTo(output) }
+                    }
+                } finally {
+                    connection.disconnect()
                 }
                 check(valid(temporary)) { "Downloaded face model $fileName failed SHA-256 verification." }
                 check(temporary.renameTo(destination)) { "Cannot install face model $fileName into assets." }

@@ -45,6 +45,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -718,21 +719,38 @@ private fun UnifiedResultsSection(
                     Spacer(modifier = Modifier.height(8.dp))
                     Text("Фото: ${page.displayedPhotoCount} / ${page.totalPhotos} | Відео: ${page.displayedVideoCount} / ${page.totalVideos}", color = MaterialTheme.colorScheme.primary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                     Spacer(modifier = Modifier.height(4.dp))
-                    // Photo items
-                    Text("Фото:", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp, fontWeight = FontWeight.Medium)
-                    page.photos.forEach { item ->
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text("• ${item.title} (${item.source})", color = MaterialTheme.colorScheme.onSurface, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text("  ${item.url}", color = MaterialTheme.colorScheme.primary, fontSize = 9.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.clickable { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(item.url))) } })
+                    // Found photos are shown as a compact, tappable thumbnail gallery.
+                    Text("ФОТОГАЛЕРЕЯ", color = MaterialTheme.colorScheme.onSurface,
+                        fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    page.photos.chunked(2).forEach { rowItems ->
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            rowItems.forEach { item ->
+                                SearchResultTile(item = item, modifier = Modifier.weight(1f)) {
+                                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(item.url))) }
+                                }
+                            }
+                            if (rowItems.size == 1) Spacer(modifier = Modifier.weight(1f))
+                        }
                     }
-                    // Video items
-                    Text("Відео:", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp, fontWeight = FontWeight.Medium)
-                    page.videos.forEach { item ->
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text("• ${item.title} (${item.source})", color = MaterialTheme.colorScheme.onSurface, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text("  ${item.url}", color = MaterialTheme.colorScheme.primary, fontSize = 9.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.clickable { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(item.url))) } })
+                    if (page.photos.isEmpty()) {
+                        Text("Фото за цим запитом не знайдено.", color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f), fontSize = 12.sp)
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Text("ВІДЕО", color = MaterialTheme.colorScheme.onSurface,
+                        fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    page.videos.chunked(2).forEach { rowItems ->
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            rowItems.forEach { item ->
+                                SearchResultTile(item = item, modifier = Modifier.weight(1f)) {
+                                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(item.url))) }
+                                }
+                            }
+                            if (rowItems.size == 1) Spacer(modifier = Modifier.weight(1f))
+                        }
+                    }
+                    if (page.videos.isEmpty()) {
+                        Text("Відео за цим запитом не знайдено.", color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f), fontSize = 12.sp)
                     }
                     val p = paginator
                     if (p?.hasMore() == true) {
@@ -764,6 +782,55 @@ private fun UnifiedResultsSection(
                     a.recommendations.forEach { Text("  • $it", color = MaterialTheme.colorScheme.onSurface, fontSize = 11.sp) }
                 }
                 Text("Джерел: ${a.sourceBreakdown.size} | Типів: ${a.typeBreakdown.size}", color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f), fontSize = 11.sp)
+            }
+        }
+    }
+}
+
+@Composable
+private fun SearchResultTile(item: SearchResultItem, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val isPhoto = item.type == SearchResultType.PHOTO
+    Card(
+        modifier = modifier.padding(bottom = 8.dp).clickable(onClick = onClick),
+        shape = RoundedCornerShape(10.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+    ) {
+        Column {
+            Box(
+                modifier = Modifier.fillMaxWidth().aspectRatio(1.25f)
+                    .background(MaterialTheme.colorScheme.surfaceVariant),
+                contentAlignment = Alignment.Center
+            ) {
+                if (isPhoto && !item.thumbnailUrl.isNullOrBlank()) {
+                    coil.compose.SubcomposeAsyncImage(
+                        model = item.thumbnailUrl,
+                        contentDescription = item.title,
+                        modifier = Modifier.fillMaxSize(),
+                        contentScale = ContentScale.Crop,
+                        loading = {
+                            Text("ЗАВАНТАЖЕННЯ", color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f), fontSize = 10.sp)
+                        },
+                        error = {
+                            Text("МІНІАТЮРА НЕДОСТУПНА", color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f), fontSize = 10.sp)
+                        }
+                    )
+                } else {
+                    Text(
+                        if (isPhoto) "ФОТО" else "▶ ВІДЕО",
+                        color = MaterialTheme.colorScheme.primary,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+            Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 7.dp)) {
+                Text(item.title.ifBlank { if (isPhoto) "Зображення" else "Відео" },
+                    color = MaterialTheme.colorScheme.onSurface, fontSize = 11.sp,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium)
+                Text(item.source, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f),
+                    fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("ВІДКРИТИ", color = MaterialTheme.colorScheme.primary, fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 3.dp))
             }
         }
     }

@@ -513,7 +513,7 @@ private fun SearchSection(
         Column(modifier = Modifier.padding(16.dp)) {
             Text("ЄДИНИЙ ПОШУК", color = MaterialTheme.colorScheme.primary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
             Spacer(modifier = Modifier.height(8.dp))
-            Text("Пошук у 14 відкритих джерелах паралельно.", color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f), fontSize = 12.sp)
+            Text("Пошук у ${SearchAggregator.sources.size} веб-, фото-, відео- та архівних джерелах паралельно.", color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f), fontSize = 12.sp)
             Spacer(modifier = Modifier.height(8.dp))
             androidx.compose.material3.OutlinedTextField(
                 value = query, onValueChange = onQueryChange,

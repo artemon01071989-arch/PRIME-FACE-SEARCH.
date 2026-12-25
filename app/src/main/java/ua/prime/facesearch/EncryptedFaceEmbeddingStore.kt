@@ -128,7 +128,7 @@ object EncryptedFaceEmbeddingStore {
                     importedAtMillis = first.createdAtMillis,
                     faces = records.mapIndexed { index, record ->
                         IndexedFace(
-                            faceIndex = index,
+                            faceIndex = index + 1,
                             x = 0f,
                             y = 0f,
                             width = 0f,

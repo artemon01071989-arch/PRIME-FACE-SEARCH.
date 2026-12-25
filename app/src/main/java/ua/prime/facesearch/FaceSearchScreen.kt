@@ -1,0 +1,335 @@
+package ua.prime.facesearch
+
+import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlin.math.roundToInt
+
+@Composable
+fun FaceSearchScreen() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val library = remember { PhotoLibrary() }
+
+    var modelsReady by remember { mutableStateOf(FaceModelManager.status(context).ready) }
+    var modelMessage by remember { mutableStateOf("Перевірка та підготовка моделей YuNet / SFace…") }
+    var preparingModels by remember { mutableStateOf(true) }
+
+    var queryUri by remember { mutableStateOf<Uri?>(null) }
+    var queryBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var queryAnalysis by remember { mutableStateOf<LocalFaceAnalysis?>(null) }
+    var comparisonUri by remember { mutableStateOf<Uri?>(null) }
+    var comparisonBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var comparisonAnalysis by remember { mutableStateOf<LocalFaceAnalysis?>(null) }
+    var comparisonReport by remember { mutableStateOf<FaceComparisonReport?>(null) }
+
+    var indexedPhotos by remember { mutableStateOf<List<IndexedPhoto>>(emptyList()) }
+    var hits by remember { mutableStateOf<List<IndexedFaceSearchHit>>(emptyList()) }
+    var working by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var status by remember { mutableStateOf("Оберіть еталонне фото та додайте фотографії для локального пошуку.") }
+
+    LaunchedEffect(Unit) {
+        preparingModels = true
+        try {
+            val result = withContext(Dispatchers.IO) {
+                FaceModelManager.installBundledModels(context.applicationContext)
+            }
+            modelsReady = result.ready
+            modelMessage = if (result.ready) "YuNet і SFace готові до роботи." else result.error ?: "Моделі не готові."
+        } catch (e: Exception) {
+            modelsReady = false
+            modelMessage = e.message ?: "Не вдалося підготувати моделі."
+        } finally {
+            preparingModels = false
+        }
+    }
+
+    val queryPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            try { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) { }
+            scope.launch {
+                try {
+                    val bitmap = withContext(Dispatchers.IO) { decodeFaceBitmap(context, uri) }
+                    queryUri = uri
+                    queryBitmap = bitmap
+                    queryAnalysis = null
+                    hits = emptyList()
+                    comparisonReport = null
+                    error = null
+                    status = "Еталонне фото завантажено. Натисніть «ЗНАЙТИ СХОЖІ ОБЛИЧЧЯ»."
+                } catch (e: Exception) {
+                    error = e.message ?: "Не вдалося відкрити еталонне фото."
+                }
+            }
+        }
+    }
+
+    val comparisonPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            try { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) { }
+            scope.launch {
+                try {
+                    comparisonBitmap = withContext(Dispatchers.IO) { decodeFaceBitmap(context, uri) }
+                    comparisonUri = uri
+                    comparisonAnalysis = null
+                    comparisonReport = null
+                    error = null
+                } catch (e: Exception) {
+                    error = e.message ?: "Не вдалося відкрити друге фото."
+                }
+            }
+        }
+    }
+
+    val libraryPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isNotEmpty()) {
+            uris.forEach { uri ->
+                try { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) { }
+            }
+            scope.launch {
+                working = true
+                error = null
+                var added = 0
+                var noFaces = 0
+                val failures = mutableListOf<String>()
+                try {
+                    for (uri in uris) {
+                        try {
+                            val indexed = withContext(Dispatchers.IO) {
+                                val bitmap = decodeFaceBitmap(context, uri)
+                                try {
+                                    val result = LocalFaceAnalyzer.analyze(context.applicationContext, bitmap)
+                                    IndexedPhoto(
+                                        id = uri.toString(),
+                                        uri = uri.toString(),
+                                        displayName = uri.lastPathSegment?.substringAfterLast('/') ?: "Фото",
+                                        importedAtMillis = System.currentTimeMillis(),
+                                        faces = result.faces.map { face ->
+                                            IndexedFace(face.index, face.x, face.y, face.width, face.height, face.confidence, face.embedding)
+                                        },
+                                        indexed = result.faces.isNotEmpty()
+                                    )
+                                } finally {
+                                    bitmap.recycle()
+                                }
+                            }
+                            if (indexed.faces.isEmpty()) noFaces++ else if (library.add(indexed)) added++
+                        } catch (e: Exception) {
+                            failures += "${uri.lastPathSegment ?: "Фото"}: ${e.message ?: "помилка аналізу"}"
+                        }
+                    }
+                    indexedPhotos = library.photos
+                    status = "Додано фото з обличчями: $added. Без виявлених облич: $noFaces. Усього в індексі: ${indexedPhotos.size}."
+                    if (failures.isNotEmpty()) error = failures.take(3).joinToString("\n")
+                } finally {
+                    working = false
+                }
+            }
+        }
+    }
+
+    fun runFaceSearch() {
+        val bitmap = queryBitmap
+        if (bitmap == null) {
+            error = "Спочатку виберіть еталонне фото."
+            return
+        }
+        if (!modelsReady) {
+            error = "Моделі YuNet / SFace ще не готові. Перевірте розділ «Моделі»."
+            return
+        }
+        scope.launch {
+            working = true
+            error = null
+            hits = emptyList()
+            comparisonReport = null
+            try {
+                val analysis = withContext(Dispatchers.IO) {
+                    LocalFaceAnalyzer.analyze(context.applicationContext, bitmap)
+                }
+                queryAnalysis = analysis
+                if (analysis.faces.isEmpty()) {
+                    status = "YuNet не виявив обличчя на еталонному фото. Спробуйте чіткіше фото з видимим обличчям."
+                } else if (library.indexedPhotos().isEmpty()) {
+                    status = "Обличчя виявлено (${analysis.faces.size}), але локальний індекс порожній. Спочатку додайте фото для пошуку."
+                } else {
+                    val found = withContext(Dispatchers.Default) {
+                        FaceSearchEngine.search(library, analysis.faces.first().embedding, threshold = 0.50, topK = 100)
+                    }
+                    hits = found
+                    status = if (found.isEmpty()) "Збігів із порогом 50% не знайдено. Перевірте якість фото або додайте інші зображення."
+                    else "Знайдено збігів: ${found.size}. Показано за спаданням косинусної схожості."
+                }
+            } catch (e: Exception) {
+                error = e.message ?: "Помилка аналізу або пошуку облич."
+            } finally {
+                working = false
+            }
+        }
+    }
+
+    fun runComparison() {
+        val first = queryBitmap
+        val second = comparisonBitmap
+        if (first == null || second == null) {
+            error = "Оберіть обидва фото для порівняння."
+            return
+        }
+        if (!modelsReady) {
+            error = "Моделі YuNet / SFace ще не готові."
+            return
+        }
+        scope.launch {
+            working = true
+            error = null
+            try {
+                val pair = withContext(Dispatchers.IO) {
+                    LocalFaceAnalyzer.analyze(context.applicationContext, first) to
+                        LocalFaceAnalyzer.analyze(context.applicationContext, second)
+                }
+                queryAnalysis = pair.first
+                comparisonAnalysis = pair.second
+                comparisonReport = FaceComparisonReportBuilder.build(pair.first, pair.second)
+                status = "Порівняння завершено. Це алгоритмічна оцінка схожості, а не підтвердження особи."
+            } catch (e: Exception) {
+                error = e.message ?: "Не вдалося порівняти фото."
+            } finally {
+                working = false
+            }
+        }
+    }
+
+    Card(
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        shape = RoundedCornerShape(12.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Text("ЛОКАЛЬНИЙ ПОШУК ОБЛИЧ", color = MaterialTheme.colorScheme.primary, fontSize = 17.sp)
+            Spacer(Modifier.height(6.dp))
+            Text("Аналіз виконується на пристрої через OpenCV YuNet + SFace. Фото не надсилаються на сервер.", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp)
+            Spacer(Modifier.height(10.dp))
+            Text(if (preparingModels) "Підготовка моделей…" else modelMessage, color = if (modelsReady) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error, fontSize = 12.sp)
+            if (!modelsReady && !preparingModels) {
+                Button(onClick = {
+                    scope.launch {
+                        preparingModels = true
+                        try {
+                            val result = withContext(Dispatchers.IO) { FaceModelManager.installBundledModels(context.applicationContext) }
+                            modelsReady = result.ready
+                            modelMessage = result.error ?: "Моделі готові."
+                        } catch (e: Exception) {
+                            modelMessage = e.message ?: "Помилка встановлення моделей."
+                        } finally { preparingModels = false }
+                    }
+                }, modifier = Modifier.fillMaxWidth()) { Text("ПОВТОРИТИ ВСТАНОВЛЕННЯ МОДЕЛЕЙ") }
+            }
+
+            Spacer(Modifier.height(12.dp))
+            Text("1. ЕТАЛОННЕ ФОТО", color = MaterialTheme.colorScheme.primary, fontSize = 13.sp)
+            Button(onClick = { queryPicker.launch(arrayOf("image/*")) }, enabled = !working, modifier = Modifier.fillMaxWidth()) { Text("ВИБРАТИ ФОТО ДЛЯ ПОШУКУ") }
+            queryUri?.let { AsyncImage(model = it, contentDescription = "Еталонне фото", modifier = Modifier.size(112.dp).clip(RoundedCornerShape(8.dp))) }
+
+            Spacer(Modifier.height(12.dp))
+            Text("2. ЛОКАЛЬНА БАЗА ФОТО", color = MaterialTheme.colorScheme.primary, fontSize = 13.sp)
+            Button(onClick = { libraryPicker.launch(arrayOf("image/*")) }, enabled = modelsReady && !working, modifier = Modifier.fillMaxWidth()) {
+                Text(if (working) "ОБРОБКА…" else "ДОДАТИ ФОТО ДЛЯ ПОШУКУ")
+            }
+            Text("В індексі: ${indexedPhotos.size} фото · ${indexedPhotos.sumOf { it.faceCount }} облич. Індекс зберігається в пам’яті поточного сеансу.", color = MaterialTheme.colorScheme.onSurface, fontSize = 11.sp)
+
+            Spacer(Modifier.height(12.dp))
+            Button(onClick = { runFaceSearch() }, enabled = modelsReady && queryBitmap != null && !working, modifier = Modifier.fillMaxWidth()) {
+                Text(if (working) "АНАЛІЗУЮ…" else "ЗНАЙТИ СХОЖІ ОБЛИЧЧЯ")
+            }
+
+            Spacer(Modifier.height(12.dp))
+            Text("3. ПОРІВНЯННЯ ДВОХ ФОТО", color = MaterialTheme.colorScheme.primary, fontSize = 13.sp)
+            Button(onClick = { comparisonPicker.launch(arrayOf("image/*")) }, enabled = !working, modifier = Modifier.fillMaxWidth()) { Text("ВИБРАТИ ДРУГЕ ФОТО") }
+            comparisonUri?.let { AsyncImage(model = it, contentDescription = "Друге фото", modifier = Modifier.size(112.dp).clip(RoundedCornerShape(8.dp))) }
+            Button(onClick = { runComparison() }, enabled = modelsReady && queryBitmap != null && comparisonBitmap != null && !working, modifier = Modifier.fillMaxWidth()) {
+                Text("ПОРІВНЯТИ СХОЖІСТЬ")
+            }
+
+            comparisonReport?.let { report ->
+                Spacer(Modifier.height(8.dp))
+                Text("СХОЖІСТЬ: ${report.similarityPercent}%", color = MaterialTheme.colorScheme.primary, fontSize = 20.sp)
+                Text(report.reliability, color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp)
+                Text(report.explanation, color = MaterialTheme.colorScheme.onSurface, fontSize = 11.sp)
+                report.warnings.forEach { Text("• $it", color = MaterialTheme.colorScheme.error, fontSize = 11.sp) }
+            }
+
+            Spacer(Modifier.height(10.dp))
+            Text(status, color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp)
+            error?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 12.sp) }
+
+            if (hits.isNotEmpty()) {
+                Spacer(Modifier.height(12.dp))
+                Text("РЕЗУЛЬТАТИ ЛОКАЛЬНОГО ПОШУКУ", color = MaterialTheme.colorScheme.primary, fontSize = 14.sp)
+                hits.forEachIndexed { index, hit ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        AsyncImage(model = Uri.parse(hit.photo.uri), contentDescription = hit.photo.displayName, modifier = Modifier.size(64.dp).clip(RoundedCornerShape(6.dp)))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(hit.photo.displayName, color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp)
+                            Text("Обличчя #${hit.face.faceIndex} · Схожість ${(hit.similarity * 100).roundToInt().coerceIn(0, 100)}%", color = MaterialTheme.colorScheme.primary, fontSize = 12.sp)
+                            Text(hit.photo.uri, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f), fontSize = 9.sp, maxLines = 2)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun decodeFaceBitmap(context: Context, uri: Uri): Bitmap {
+    val resolver = context.contentResolver
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+        ?: throw IllegalStateException("Не вдалося відкрити фото.")
+    require(bounds.outWidth > 0 && bounds.outHeight > 0) { "Вибраний файл не є растровим зображенням." }
+    var sample = 1
+    while (bounds.outWidth / sample > 2048 || bounds.outHeight / sample > 2048) sample *= 2
+    val options = BitmapFactory.Options().apply {
+        inSampleSize = sample
+        inPreferredConfig = Bitmap.Config.ARGB_8888
+    }
+    return resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
+        ?: throw IllegalStateException("Не вдалося декодувати фото.")
+}

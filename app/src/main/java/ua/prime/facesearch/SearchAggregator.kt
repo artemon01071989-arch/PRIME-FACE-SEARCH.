@@ -24,7 +24,8 @@ object SearchAggregator {
 
     data class SearchRunResult(
         val items: List<SearchResultItem>,
-        val statuses: List<SourceStatusUpdate>
+        val statuses: List<SourceStatusUpdate>,
+        val duplicatesRemoved: Int
     )
 
     // Broad source coverage: general web, image and video indexes.
@@ -84,7 +85,7 @@ object SearchAggregator {
         }.awaitAll()
         val raw = outcomes.flatMap { it.items }
         val (unique, removed) = deduplicate(raw)
-        SearchRunResult(unique, outcomes.map { it.status.copy(resultCount = it.items.size) })
+        SearchRunResult(unique, outcomes.map { it.status }, removed)
     }
 
     private data class SourceSearchOutcome(

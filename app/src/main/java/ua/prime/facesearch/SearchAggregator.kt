@@ -275,7 +275,7 @@ object SearchAggregator {
                 if (valid?.scheme !in setOf("http", "https") || valid?.host.isNullOrBlank()) null
                 else SearchResultItem(valid.toString(), title.ifBlank { "Зображення" }.take(240), source.name, SearchResultType.PHOTO)
             }
-            if (imageResults.isNotEmpty()) return imageResults.distinctBy { it.url }.take(30)
+            if (imageResults.isNotEmpty()) return imageResults.distinctBy { it.url }
         }
 
         val anchors = linkedSetOf<org.jsoup.nodes.Element>()
@@ -300,20 +300,21 @@ object SearchAggregator {
             val ownSearchPage = ownHosts.any { host == it || host?.endsWith(".$it") == true }
             val allowedMediaTarget =
                 (source.name == "YouTube" && host == "youtube.com" && uri?.path?.startsWith("/watch") == true) ||
-                (source.name == "Internet Archive" && host == "archive.org" && uri?.path?.startsWith("/details/") == true)
+                (source.name == "Internet Archive API" && host == "archive.org" && uri?.path?.startsWith("/details/") == true)
             if (uri?.scheme !in setOf("http", "https") || host.isNullOrBlank() ||
-                (ownSearchPage && !allowedMediaTarget) ||
-                title.length < 4 || title.equals(query, ignoreCase = true)) return@mapNotNull null
+                (ownSearchPage && !allowedMediaTarget)) return@mapNotNull null
+            // Preserve sparse/old results: missing or short titles are not grounds to discard a valid URL.
+            val displayTitle = title.ifBlank { uri.path?.takeIf { it.isNotBlank() } ?: host }
             val snippet = anchor.parent()?.text()?.replace(Regex("\\s+"), " ")?.trim()
                 ?.takeIf { it.length > title.length + 8 }?.take(300)
             SearchResultItem(
                 url = uri.toString(),
-                title = title.take(240),
+                title = displayTitle.take(240),
                 source = source.name,
                 type = source.type,
                 snippet = snippet
             )
-        }.distinctBy { it.url.lowercase().trimEnd('/') }.take(30)
+        }.distinctBy { it.url.lowercase().trimEnd('/') }
     }
 
     fun deduplicate(items: List<SearchResultItem>): Pair<List<SearchResultItem>, Int> {

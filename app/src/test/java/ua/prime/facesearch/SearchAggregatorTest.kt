@@ -77,4 +77,62 @@ class SearchAggregatorTest {
         assertEquals("https://example.org/person", results.first().url)
         assertEquals("Example profile result", results.first().title)
     }
+    @Test
+    fun apiSourcesIncludeAdditionalImageNewsResearchAndArchiveIndexes() {
+        assertTrue(SearchAggregator.sources.size >= 31)
+        val names = SearchAggregator.sources.map { it.name }.toSet()
+        assertTrue(names.contains("Openverse Images"))
+        assertTrue(names.contains("Wikimedia Commons"))
+        assertTrue(names.contains("Internet Archive API"))
+        assertTrue(names.contains("GDELT News"))
+        assertTrue(names.contains("Crossref Works"))
+    }
+
+    @Test
+    fun openverseParserReturnsRealImageLandingLinks() {
+        val source = SearchAggregator.SearchSource("Openverse Images", "https://api.openverse.org/v1/images/?q={query}", SearchResultType.PHOTO)
+        val json = """{"results":[{"title":"Portrait","foreign_landing_url":"https://example.org/photo","url":"https://images.example.org/a.jpg","creator":"Photographer"}]}"""
+        val results = SearchAggregator.extractApiResults(source, json).orEmpty()
+        assertEquals(1, results.size)
+        assertEquals("https://example.org/photo", results.first().url)
+        assertEquals(SearchResultType.PHOTO, results.first().type)
+    }
+
+    @Test
+    fun wikimediaParserReturnsCommonsFilePages() {
+        val source = SearchAggregator.SearchSource("Wikimedia Commons", "https://commons.wikimedia.org/w/api.php", SearchResultType.PHOTO)
+        val json = """{"query":{"pages":{"123":{"title":"File:Portrait.jpg","fullurl":"https://commons.wikimedia.org/wiki/File:Portrait.jpg"}}}}"""
+        val results = SearchAggregator.extractApiResults(source, json).orEmpty()
+        assertEquals(1, results.size)
+        assertEquals("https://commons.wikimedia.org/wiki/File:Portrait.jpg", results.first().url)
+    }
+
+    @Test
+    fun archiveParserMarksMovieRecordsAsVideo() {
+        val source = SearchAggregator.SearchSource("Internet Archive API", "https://archive.org/advancedsearch.php")
+        val json = """{"response":{"docs":[{"identifier":"sample-movie","title":"Sample movie","mediatype":"movies"}]}}"""
+        val results = SearchAggregator.extractApiResults(source, json).orEmpty()
+        assertEquals(1, results.size)
+        assertEquals("https://archive.org/details/sample-movie", results.first().url)
+        assertEquals(SearchResultType.VIDEO, results.first().type)
+    }
+
+    @Test
+    fun gdeltParserReturnsNewsArticles() {
+        val source = SearchAggregator.SearchSource("GDELT News", "https://api.gdeltproject.org/api/v2/doc/doc")
+        val json = """{"articles":[{"title":"Example report","url":"https://news.example.org/story","domain":"news.example.org"}]}"""
+        val results = SearchAggregator.extractApiResults(source, json).orEmpty()
+        assertEquals(1, results.size)
+        assertEquals("https://news.example.org/story", results.first().url)
+    }
+
+    @Test
+    fun crossrefParserReturnsResearchRecords() {
+        val source = SearchAggregator.SearchSource("Crossref Works", "https://api.crossref.org/works")
+        val json = """{"message":{"items":[{"title":["Research paper"],"URL":"https://doi.org/10.1234/example","publisher":"Example Press"}]}}"""
+        val results = SearchAggregator.extractApiResults(source, json).orEmpty()
+        assertEquals(1, results.size)
+        assertEquals("https://doi.org/10.1234/example", results.first().url)
+    }
+
 }

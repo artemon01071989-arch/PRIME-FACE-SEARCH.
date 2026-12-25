@@ -118,7 +118,9 @@ object SearchAggregator {
         document.select("a.iusc").mapNotNull { anchor ->
             val metadata = runCatching { org.json.JSONObject(anchor.attr("m")) }.getOrNull()
                 ?: return@mapNotNull null
-            val imageUrl = normalizeResultUrl(metadata.optString("murl")) ?: return@mapNotNull null
+            val imageUrl = normalizeResultUrl(metadata.optString("murl"))
+                ?.takeIf { it.startsWith("https://", ignoreCase = true) }
+                ?: return@mapNotNull null
             val title = metadata.optString("t").trim().ifBlank { anchor.attr("aria-label").trim() }
                 .ifBlank { return@mapNotNull null }
             val pageUrl = normalizeResultUrl(metadata.optString("purl"))

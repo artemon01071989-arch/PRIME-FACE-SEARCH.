@@ -103,6 +103,7 @@ private fun PrimeFaceSearchApp(
     var photoUri by remember { mutableStateOf<Uri?>(null) }
     var photoBitmap by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
     var isLoadingPhoto by remember { mutableStateOf(false) }
+    var primaryPhotoRequestId by remember { mutableStateOf(0) }
     var analysis by remember { mutableStateOf<LocalFaceAnalysis?>(null) }
     var isAnalyzing by remember { mutableStateOf(false) }
     var photoError by remember { mutableStateOf<String?>(null) }
@@ -113,6 +114,7 @@ private fun PrimeFaceSearchApp(
     var photo2Uri by remember { mutableStateOf<Uri?>(null) }
     var photo2Bitmap by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
     var isLoadingPhoto2 by remember { mutableStateOf(false) }
+    var secondaryPhotoRequestId by remember { mutableStateOf(0) }
     var analysis2 by remember { mutableStateOf<LocalFaceAnalysis?>(null) }
     var isAnalyzing2 by remember { mutableStateOf(false) }
     var photo2Error by remember { mutableStateOf<String?>(null) }
@@ -167,6 +169,8 @@ private fun PrimeFaceSearchApp(
     // Decode selected media off the main thread so large/cloud-backed photos do not freeze
     // the Compose screen. Keep the URI visible and show an explicit loading state meanwhile.
     fun loadPrimaryPhoto(uri: Uri, failureMessage: String) {
+        val requestId = primaryPhotoRequestId + 1
+        primaryPhotoRequestId = requestId
         photoUri = uri
         photoBitmap = null
         isLoadingPhoto = true
@@ -176,18 +180,27 @@ private fun PrimeFaceSearchApp(
         scope.launch {
             try {
                 val decoded = withContext(Dispatchers.IO) { decodeSelectedBitmap(context, uri) }
-                photoBitmap = decoded
+                if (primaryPhotoRequestId == requestId) {
+                    photoBitmap = decoded
+                } else {
+                    // A newer picker result superseded this decode; never show stale media.
+                    decoded.recycle()
+                }
             } catch (e: Exception) {
-                photoUri = null
-                photoBitmap = null
-                photoError = e.message?.takeIf { it.isNotBlank() } ?: failureMessage
+                if (primaryPhotoRequestId == requestId) {
+                    photoUri = null
+                    photoBitmap = null
+                    photoError = e.message?.takeIf { it.isNotBlank() } ?: failureMessage
+                }
             } finally {
-                isLoadingPhoto = false
+                if (primaryPhotoRequestId == requestId) isLoadingPhoto = false
             }
         }
     }
 
     fun loadSecondaryPhoto(uri: Uri) {
+        val requestId = secondaryPhotoRequestId + 1
+        secondaryPhotoRequestId = requestId
         photo2Uri = uri
         photo2Bitmap = null
         isLoadingPhoto2 = true
@@ -196,13 +209,21 @@ private fun PrimeFaceSearchApp(
         comparison = null
         scope.launch {
             try {
-                photo2Bitmap = withContext(Dispatchers.IO) { decodeSelectedBitmap(context, uri) }
+                val decoded = withContext(Dispatchers.IO) { decodeSelectedBitmap(context, uri) }
+                if (secondaryPhotoRequestId == requestId) {
+                    photo2Bitmap = decoded
+                } else {
+                    // Ignore a late result from an older secondary-photo selection.
+                    decoded.recycle()
+                }
             } catch (e: Exception) {
-                photo2Uri = null
-                photo2Bitmap = null
-                photo2Error = e.message?.takeIf { it.isNotBlank() } ?: "Не вдалося відкрити друге фото."
+                if (secondaryPhotoRequestId == requestId) {
+                    photo2Uri = null
+                    photo2Bitmap = null
+                    photo2Error = e.message?.takeIf { it.isNotBlank() } ?: "Не вдалося відкрити друге фото."
+                }
             } finally {
-                isLoadingPhoto2 = false
+                if (secondaryPhotoRequestId == requestId) isLoadingPhoto2 = false
             }
         }
     }

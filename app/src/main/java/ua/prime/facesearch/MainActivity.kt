@@ -158,9 +158,18 @@ private fun PrimeFaceSearchApp() {
         contract = ActivityResultContracts.GetContent()
     ) { uri: Uri? ->
         if (uri != null) {
-            val name = "photo_${System.currentTimeMillis()}.jpg"
-            galleryManager.import(uri, name, GalleryItemType.PHOTO)
-            galleryItems = galleryManager.items
+            val mimeType = context.contentResolver.getType(uri).orEmpty().lowercase()
+            val type = if (mimeType.startsWith("video/")) GalleryItemType.VIDEO else GalleryItemType.PHOTO
+            val extension = when {
+                mimeType.contains("png") -> "png"
+                mimeType.contains("webp") -> "webp"
+                mimeType.contains("quicktime") -> "mov"
+                mimeType.contains("mp4") -> "mp4"
+                else -> if (type == GalleryItemType.VIDEO) "mp4" else "jpg"
+            }
+            val name = "${if (type == GalleryItemType.VIDEO) "video" else "photo"}_${System.currentTimeMillis()}.$extension"
+            galleryManager.import(uri, name, type)
+            galleryItems = galleryManager.refresh()
         }
     }
 
@@ -289,7 +298,21 @@ private fun PrimeFaceSearchApp() {
             "gallery" -> GallerySection(
                 items = galleryItems,
                 onImport = { galleryPicker.launch("*/*") },
-                onRemove = { id -> galleryManager.remove(id); galleryItems = galleryManager.items }
+                onOpen = { item ->
+                    val file = File(item.uri)
+                    if (file.isFile) {
+                        val contentUri = androidx.core.content.FileProvider.getUriForFile(
+                            context, "${context.packageName}.fileprovider", file
+                        )
+                        val mime = if (item.type == GalleryItemType.VIDEO) "video/*" else "image/*"
+                        val viewIntent = Intent(Intent.ACTION_VIEW).apply {
+                            setDataAndType(contentUri, mime)
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        }
+                        context.startActivity(Intent.createChooser(viewIntent, "Відкрити матеріал"))
+                    }
+                },
+                onRemove = { id -> galleryManager.remove(id); galleryItems = galleryManager.refresh() }
             )
             "diagnostics" -> DiagnosticsSectionFull(
                 context = context,
@@ -511,7 +534,7 @@ private fun UnifiedResultsSection(
 
 @Composable
 private fun GallerySection(
-    items: List<GalleryItem>, onImport: () -> Unit, onRemove: (String) -> Unit
+    items: List<GalleryItem>, onImport: () -> Unit, onOpen: (GalleryItem) -> Unit, onRemove: (String) -> Unit
 ) {
     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(16.dp)) {
@@ -532,8 +555,11 @@ private fun GallerySection(
                             Text(item.displayName, color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text("${item.type} | ${item.sizeBytes / 1024} KB", color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f), fontSize = 10.sp)
                         }
-                        Button(onClick = { onRemove(item.id) }, colors = ButtonDefaults.buttonColors(containerColor = StatusRed, contentColor = Color.White)) {
-                            Text("✕", fontSize = 12.sp)
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Button(onClick = { onOpen(item) }) { Text("ВІДКРИТИ", fontSize = 9.sp) }
+                            Button(onClick = { onRemove(item.id) }, colors = ButtonDefaults.buttonColors(containerColor = StatusRed, contentColor = Color.White)) {
+                                Text("✕", fontSize = 12.sp)
+                            }
                         }
                     }
                 }

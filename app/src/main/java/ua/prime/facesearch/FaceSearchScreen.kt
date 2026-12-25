@@ -393,59 +393,84 @@ fun FaceSearchScreen() {
 }
 
 private fun downloadFaceBitmap(rawUrl: String): Bitmap {
-    val parsed = URL(rawUrl)
-    require(parsed.protocol.equals("https", ignoreCase = true)) {
+    var currentUrl = URL(rawUrl)
+    require(currentUrl.protocol.equals("https", ignoreCase = true)) {
         "Для безпечного завантаження дозволені лише HTTPS-посилання."
     }
-    require(parsed.host.isNotBlank() && parsed.userInfo == null) { "Некоректне посилання." }
-    val connection = (parsed.openConnection() as HttpURLConnection).apply {
-        instanceFollowRedirects = true
-        connectTimeout = 15_000
-        readTimeout = 30_000
-        requestMethod = "GET"
-        setRequestProperty("User-Agent", "PRIME-FACE-SEARCH/1.0")
-        setRequestProperty("Accept", "image/jpeg,image/png,image/webp")
-    }
-    try {
-        connection.connect()
-        require(connection.responseCode in 200..299) {
-            "Сервер повернув HTTP ${connection.responseCode}."
+    require(currentUrl.host.isNotBlank() && currentUrl.userInfo == null) { "Некоректне посилання." }
+
+    var redirects = 0
+    while (true) {
+        val connection = (currentUrl.openConnection() as HttpURLConnection).apply {
+            // Handle redirects ourselves so an HTTPS URL can never downgrade to HTTP.
+            instanceFollowRedirects = false
+            connectTimeout = 15_000
+            readTimeout = 30_000
+            requestMethod = "GET"
+            setRequestProperty("User-Agent", "PRIME-FACE-SEARCH/1.0")
+            setRequestProperty("Accept", "image/jpeg,image/png,image/webp")
         }
-        require(connection.url.protocol.equals("https", ignoreCase = true)) {
-            "Сервер перенаправив на незахищене HTTP-посилання. Завантаження скасовано."
-        }
-        val contentType = connection.contentType?.substringBefore(';')?.trim()?.lowercase()
-        require(contentType in setOf("image/jpeg", "image/png", "image/webp")) {
-            "За посиланням не знайдено прямий файл JPG, PNG або WebP (отримано: ${contentType ?: "невідомий тип"})."
-        }
-        val declaredLength = connection.contentLengthLong
-        require(declaredLength <= 15L * 1024 * 1024) { "Фото завелике. Максимальний розмір — 15 МБ." }
-        val bytes = connection.inputStream.use { input ->
-            val output = java.io.ByteArrayOutputStream()
-            val buffer = ByteArray(16 * 1024)
-            var total = 0
-            while (true) {
-                val count = input.read(buffer)
-                if (count < 0) break
-                total += count
-                require(total <= 15 * 1024 * 1024) { "Фото завелике. Максимальний розмір — 15 МБ." }
-                output.write(buffer, 0, count)
+        try {
+            connection.connect()
+            val responseCode = connection.responseCode
+            if (responseCode in 300..399) {
+                require(redirects < 5) { "Забагато перенаправлень під час завантаження фото." }
+                val location = connection.getHeaderField("Location")
+                    ?: throw IllegalStateException("Сервер повернув перенаправлення без адреси.")
+                val redirectedUrl = URL(currentUrl, location)
+                require(redirectedUrl.protocol.equals("https", ignoreCase = true)) {
+                    "Сервер перенаправив на незахищене HTTP-посилання. Завантаження скасовано."
+                }
+                require(redirectedUrl.host.isNotBlank() && redirectedUrl.userInfo == null) {
+                    "Сервер повернув некоректну адресу перенаправлення."
+                }
+                currentUrl = redirectedUrl
+                redirects++
+                continue
             }
-            output.toByteArray()
+
+            require(responseCode in 200..299) {
+                "Сервер повернув HTTP $responseCode."
+            }
+            val contentType = connection.contentType?.substringBefore(';')?.trim()?.lowercase()
+            require(contentType in setOf("image/jpeg", "image/png", "image/webp")) {
+                "За посиланням не знайдено прямий файл JPG, PNG або WebP (отримано: ${contentType ?: "невідомий тип"})."
+            }
+            val declaredLength = connection.contentLengthLong
+            require(declaredLength <= 15L * 1024 * 1024) {
+                "Фото завелике. Максимальний розмір — 15 МБ."
+            }
+            val bytes = connection.inputStream.use { input ->
+                val output = java.io.ByteArrayOutputStream()
+                val buffer = ByteArray(16 * 1024)
+                var total = 0
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    total += count
+                    require(total <= 15 * 1024 * 1024) {
+                        "Фото завелике. Максимальний розмір — 15 МБ."
+                    }
+                    output.write(buffer, 0, count)
+                }
+                output.toByteArray()
+            }
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+            require(bounds.outWidth > 0 && bounds.outHeight > 0) {
+                "Посилання не містить коректного зображення."
+            }
+            var sample = 1
+            while (bounds.outWidth / sample > 2048 || bounds.outHeight / sample > 2048) sample *= 2
+            val options = BitmapFactory.Options().apply {
+                inSampleSize = sample
+                inPreferredConfig = Bitmap.Config.ARGB_8888
+            }
+            return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+                ?: throw IllegalStateException("Не вдалося декодувати фото за посиланням.")
+        } finally {
+            connection.disconnect()
         }
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-        require(bounds.outWidth > 0 && bounds.outHeight > 0) { "Посилання не містить коректного зображення." }
-        var sample = 1
-        while (bounds.outWidth / sample > 2048 || bounds.outHeight / sample > 2048) sample *= 2
-        val options = BitmapFactory.Options().apply {
-            inSampleSize = sample
-            inPreferredConfig = Bitmap.Config.ARGB_8888
-        }
-        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
-            ?: throw IllegalStateException("Не вдалося декодувати фото за посиланням.")
-    } finally {
-        connection.disconnect()
     }
 }
 

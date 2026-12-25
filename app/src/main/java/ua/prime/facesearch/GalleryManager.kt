@@ -22,11 +22,46 @@ enum class GalleryItemType { PHOTO, VIDEO }
 class GalleryManager(private val context: Context) {
     private val storageDir = File(context.filesDir, "gallery").apply { mkdirs() }
     private val _items = mutableListOf<GalleryItem>()
+
+    init {
+        refresh()
+    }
+
+    /** Rebuild the visible list from app-private storage after process restart. */
+    @Synchronized
+    fun refresh(): List<GalleryItem> {
+        _items.clear()
+        storageDir.listFiles()
+            ?.filter { it.isFile }
+            ?.sortedByDescending { it.lastModified() }
+            ?.forEach { file ->
+                val extension = file.extension.lowercase()
+                val type = if (extension in setOf("mp4", "m4v", "mov", "webm", "mkv", "3gp")) {
+                    GalleryItemType.VIDEO
+                } else {
+                    GalleryItemType.PHOTO
+                }
+                _items += GalleryItem(
+                    id = file.name,
+                    uri = file.absolutePath,
+                    displayName = file.name.substringAfter('_', file.name),
+                    type = type,
+                    importedAtMillis = file.lastModified(),
+                    sizeBytes = file.length()
+                )
+            }
+        return _items.toList()
+    }
+
     val items: List<GalleryItem> get() = _items.toList()
 
     fun import(uri: Uri, displayName: String, type: GalleryItemType): GalleryItem? {
         return try {
-            val destFile = File(storageDir, "${System.currentTimeMillis()}_$displayName")
+            val safeName = displayName.substringAfterLast('/').substringAfterLast('\\\\')
+                .replace(Regex("[^A-Za-z0-9._-]"), "_")
+                .take(120)
+                .ifBlank { if (type == GalleryItemType.VIDEO) "video.mp4" else "photo.jpg" }
+            val destFile = File(storageDir, "${System.currentTimeMillis()}_$safeName")
             context.contentResolver.openInputStream(uri)?.use { input ->
                 destFile.outputStream().use { output -> input.copyTo(output) }
             } ?: return null

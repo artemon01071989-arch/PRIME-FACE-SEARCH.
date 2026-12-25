@@ -230,7 +230,11 @@ private fun PrimeFaceSearchApp(
             photo2Error = null
             comparison = null
             try { photo2Bitmap = decodeSelectedBitmap(context, uri) }
-            catch (e: Exception) { photo2Error = e.message ?: "Помилка завантаження фото." }
+            catch (e: Exception) {
+                photo2Uri = null
+                photo2Bitmap = null
+                photo2Error = e.message ?: "Помилка завантаження другого фото."
+            }
         }
     }
 
@@ -581,7 +585,7 @@ private fun FaceAnalysisSection(
             primaryUri?.let { AsyncImage(model = it, contentDescription = "Перше вибране фото", modifier = Modifier.fillMaxWidth().height(180.dp)) }
             Button(
                 onClick = onAnalyze,
-                enabled = primaryUri != null && !isAnalyzing,
+                enabled = primaryUri != null && !isAnalyzing && !isInstalling,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = MaterialTheme.colorScheme.primary,

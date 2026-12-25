@@ -22,7 +22,9 @@ data class SearchResultItem(
     val type: SearchResultType,
     val publishedDate: String? = null,
     val checkedAtMillis: Long = System.currentTimeMillis(),
-    val snippet: String? = null
+    val snippet: String? = null,
+    /** Optional direct preview URL for image search results. */
+    val thumbnailUrl: String? = null
 )
 
 /**

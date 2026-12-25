@@ -57,7 +57,7 @@ class GalleryManager(private val context: Context) {
 
     fun import(uri: Uri, displayName: String, type: GalleryItemType): GalleryItem? {
         return try {
-            val safeName = displayName.substringAfterLast('/').substringAfterLast('\\\\')
+            val safeName = displayName.substringAfterLast('/')
                 .replace(Regex("[^A-Za-z0-9._-]"), "_")
                 .take(120)
                 .ifBlank { if (type == GalleryItemType.VIDEO) "video.mp4" else "photo.jpg" }

@@ -44,6 +44,28 @@ object FaceSearchEngine {
     }
 
     /**
+     * Search using every detected face in the reference image.
+     * A library face is returned only once, even when multiple reference faces
+     * produce a qualifying match.
+     */
+    fun searchAll(
+        library: PhotoLibrary,
+        queryEmbeddings: List<FloatArray>,
+        threshold: Double = 0.5,
+        topK: Int = 100
+    ): List<IndexedFaceSearchHit> {
+        require(queryEmbeddings.isNotEmpty()) { "На еталонному фото не знайдено облич." }
+        require(topK in 1..500) { "Top-K має бути в діапазоні від 1 до 500." }
+        return queryEmbeddings
+            .flatMap { search(library, it, threshold, topK = 0) }
+            .groupBy { it.photo.uri to it.face.faceIndex }
+            .values
+            .mapNotNull { matches -> matches.maxByOrNull { it.similarity } }
+            .sortedByDescending { it.similarity }
+            .take(topK)
+    }
+
+    /**
      * Group hits by photo so the UI can show "N matches in this photo".
      */
     fun groupByPhoto(hits: List<IndexedFaceSearchHit>): Map<IndexedPhoto, List<IndexedFaceSearchHit>> =

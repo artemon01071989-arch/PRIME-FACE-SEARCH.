@@ -42,6 +42,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import coil.compose.AsyncImagePainter
+import coil.compose.SubcomposeAsyncImage
+import coil.compose.SubcomposeAsyncImageContent
+import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -60,11 +64,13 @@ fun FaceSearchScreen() {
     var preparingModels by remember { mutableStateOf(true) }
 
     var queryUri by remember { mutableStateOf<Uri?>(null) }
+    var queryPhotoFile by remember { mutableStateOf<File?>(null) }
     var imageUrl by remember { mutableStateOf("") }
     var queryBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var queryPreviewError by remember { mutableStateOf<String?>(null) }
     var queryAnalysis by remember { mutableStateOf<LocalFaceAnalysis?>(null) }
     var comparisonUri by remember { mutableStateOf<Uri?>(null) }
+    var comparisonPhotoFile by remember { mutableStateOf<File?>(null) }
     var comparisonBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var comparisonPreviewError by remember { mutableStateOf<String?>(null) }
     var comparisonAnalysis by remember { mutableStateOf<LocalFaceAnalysis?>(null) }
@@ -115,9 +121,13 @@ fun FaceSearchScreen() {
             try { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) { }
             scope.launch {
                 try {
-                    val bitmap = withContext(Dispatchers.IO) { decodeFaceBitmap(context, uri) }
+                    val loadedPhoto = withContext(Dispatchers.IO) {
+                        loadSelectedPhotoIntoCache(context.applicationContext, uri, "reference")
+                    }
+                    queryPhotoFile?.delete()
+                    queryPhotoFile = loadedPhoto.first
                     queryUri = uri
-                    queryBitmap = bitmap
+                    queryBitmap = loadedPhoto.second
                     queryAnalysis = null
                     hits = emptyList()
                     comparisonReport = null
@@ -167,7 +177,12 @@ fun FaceSearchScreen() {
             try { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) { }
             scope.launch {
                 try {
-                    comparisonBitmap = withContext(Dispatchers.IO) { decodeFaceBitmap(context, uri) }
+                    val loadedPhoto = withContext(Dispatchers.IO) {
+                        loadSelectedPhotoIntoCache(context.applicationContext, uri, "comparison")
+                    }
+                    comparisonPhotoFile?.delete()
+                    comparisonPhotoFile = loadedPhoto.first
+                    comparisonBitmap = loadedPhoto.second
                     comparisonUri = uri
                     comparisonAnalysis = null
                     comparisonReport = null
@@ -436,7 +451,17 @@ fun FaceSearchScreen() {
                             .padding(vertical = 5.dp),
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        AsyncImage(model = Uri.parse(hit.photo.uri), contentDescription = hit.photo.displayName, modifier = Modifier.size(64.dp).clip(RoundedCornerShape(6.dp)))
+                        SubcomposeAsyncImage(
+                            model = Uri.parse(hit.photo.uri),
+                            contentDescription = hit.photo.displayName,
+                            modifier = Modifier.size(64.dp).clip(RoundedCornerShape(6.dp))
+                        ) {
+                            when (painter.state) {
+                                is AsyncImagePainter.State.Loading -> Text("…", fontSize = 12.sp)
+                                is AsyncImagePainter.State.Error -> Text("Фото недоступне", fontSize = 9.sp, color = MaterialTheme.colorScheme.error)
+                                else -> SubcomposeAsyncImageContent()
+                            }
+                        }
                         Column(modifier = Modifier.weight(1f)) {
                             Text(hit.photo.displayName, color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp)
                             Text("Обличчя #${hit.face.faceIndex} · Схожість ${(hit.similarity * 100).roundToInt().coerceIn(0, 100)}%", color = MaterialTheme.colorScheme.primary, fontSize = 12.sp)
@@ -560,4 +585,80 @@ private fun decodeFaceBitmap(context: Context, uri: Uri): Bitmap {
     }
     return resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
         ?: throw IllegalStateException("Не вдалося декодувати фото.")
+}
+
+/**
+ * Validate the picker URI immediately, copy it into app-private cache, and decode
+ * from that stable local copy. Some cloud-backed Photo Picker URIs can become
+ * temporarily unavailable after the picker activity returns.
+ */
+private fun loadSelectedPhotoIntoCache(context: Context, uri: Uri, prefix: String): Pair<File, Bitmap> {
+    val cacheDirectory = File(context.cacheDir, "selected_photos")
+    if (!cacheDirectory.exists() && !cacheDirectory.mkdirs()) {
+        throw IllegalStateException("Не вдалося створити кеш для вибраного фото.")
+    }
+
+    val cachedFile = File.createTempFile("${prefix}_", ".img", cacheDirectory)
+    try {
+        val input = context.contentResolver.openInputStream(uri)
+            ?: throw IllegalStateException("Системний Photo Picker не відкрив файл (порожній InputStream). Перевиберіть фото.")
+        input.use { source ->
+            cachedFile.outputStream().buffered().use { output ->
+                val buffer = ByteArray(16 * 1024)
+                var totalBytes = 0L
+                while (true) {
+                    val count = source.read(buffer)
+                    if (count < 0) break
+                    totalBytes += count
+                    if (totalBytes > 20L * 1024 * 1024) {
+                        throw IllegalStateException("Фото перевищує обмеження 20 МБ.")
+                    }
+                    output.write(buffer, 0, count)
+                }
+                if (totalBytes == 0L) {
+                    throw IllegalStateException("Вибраний файл порожній.")
+                }
+            }
+        }
+        val bitmap = decodeFaceBitmapFile(cachedFile)
+        return cachedFile to bitmap
+    } catch (error: Exception) {
+        cachedFile.delete()
+        throw IllegalStateException(
+            "Не вдалося відкрити або скопіювати вибране фото: ${error.message ?: error.javaClass.simpleName}",
+            error
+        )
+    }
+}
+
+private fun decodeFaceBitmapFile(file: File): Bitmap {
+    require(file.isFile && file.length() > 0L) { "Локальна копія фото відсутня або порожня." }
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+        val source = ImageDecoder.createSource(file)
+        return ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+            decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+            val maxDimension = 2048
+            val scale = minOf(1.0, maxDimension.toDouble() / maxOf(info.size.width, info.size.height))
+            if (scale < 1.0) {
+                decoder.setTargetSize(
+                    (info.size.width * scale).toInt().coerceAtLeast(1),
+                    (info.size.height * scale).toInt().coerceAtLeast(1)
+                )
+            }
+        }
+    }
+
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeFile(file.absolutePath, bounds)
+    require(bounds.outWidth > 0 && bounds.outHeight > 0) {
+        "Вибраний файл не є коректним растровим зображенням."
+    }
+    var sample = 1
+    while (bounds.outWidth / sample > 2048 || bounds.outHeight / sample > 2048) sample *= 2
+    val options = BitmapFactory.Options().apply {
+        inSampleSize = sample
+        inPreferredConfig = Bitmap.Config.ARGB_8888
+    }
+    return BitmapFactory.decodeFile(file.absolutePath, options)
+        ?: throw IllegalStateException("Android не зміг декодувати локальну копію фото.")
 }

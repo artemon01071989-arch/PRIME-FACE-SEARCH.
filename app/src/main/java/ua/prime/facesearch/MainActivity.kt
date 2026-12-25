@@ -548,9 +548,16 @@ private fun SearchSection(
                         else -> MaterialTheme.colorScheme.onSurface
                     }
                     Text("${s.sourceName}: $statusText", color = color, fontSize = 11.sp, modifier = Modifier.padding(vertical = 1.dp))
+                    s.errorMessage?.let { detail ->
+                        Text("  $detail", color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f), fontSize = 10.sp)
+                    }
                 }
                 Spacer(modifier = Modifier.height(8.dp))
                 Text("Результати:", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                if (r.items.isEmpty()) {
+                    Text("Реальних результатів не отримано. Перевірте статуси джерел вище або повторіть пошук пізніше.",
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f), fontSize = 12.sp)
+                }
                 r.items.take(20).forEach { item ->
                     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.background), shape = RoundedCornerShape(6.dp), modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp).clickable {
                             runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(item.url))) }

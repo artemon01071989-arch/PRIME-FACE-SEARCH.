@@ -96,7 +96,7 @@ object SearchAggregator {
         return source.urlTemplate.replace("{query}", encoded)
     }
 
-    private fun parseDuckDuckGo(document: org.jsoup.nodes.Document): List<SearchResultItem> =
+    internal fun parseDuckDuckGo(document: org.jsoup.nodes.Document): List<SearchResultItem> =
         document.select(".result").mapNotNull { result ->
             val anchor = result.selectFirst("a.result__a") ?: return@mapNotNull null
             val url = normalizeResultUrl(anchor.attr("href")) ?: return@mapNotNull null
@@ -105,7 +105,7 @@ object SearchAggregator {
             SearchResultItem(url, title, "DuckDuckGo", SearchResultType.PAGE, snippet = snippet)
         }.take(20)
 
-    private fun parseBing(document: org.jsoup.nodes.Document): List<SearchResultItem> =
+    internal fun parseBing(document: org.jsoup.nodes.Document): List<SearchResultItem> =
         document.select("li.b_algo").mapNotNull { result ->
             val anchor = result.selectFirst("h2 a") ?: return@mapNotNull null
             val url = normalizeResultUrl(anchor.attr("href")) ?: return@mapNotNull null
@@ -114,7 +114,7 @@ object SearchAggregator {
             SearchResultItem(url, title, "Bing", SearchResultType.PAGE, snippet = snippet)
         }.take(20)
 
-    private fun parseBingImages(document: org.jsoup.nodes.Document): List<SearchResultItem> =
+    internal fun parseBingImages(document: org.jsoup.nodes.Document): List<SearchResultItem> =
         document.select("a.iusc").mapNotNull { anchor ->
             val metadata = runCatching { org.json.JSONObject(anchor.attr("m")) }.getOrNull()
                 ?: return@mapNotNull null
@@ -131,7 +131,7 @@ object SearchAggregator {
             )
         }.take(30)
 
-    private fun parseBingVideos(document: org.jsoup.nodes.Document): List<SearchResultItem> =
+    internal fun parseBingVideos(document: org.jsoup.nodes.Document): List<SearchResultItem> =
         document.select("a.mc_vtvc, a.mc_vtvc__link, .mc_vtvc a").mapNotNull { anchor ->
             val url = normalizeResultUrl(anchor.attr("href"), allowSearchHost = true) ?: return@mapNotNull null
             val title = sequenceOf(anchor.attr("aria-label"), anchor.attr("title"), anchor.text())

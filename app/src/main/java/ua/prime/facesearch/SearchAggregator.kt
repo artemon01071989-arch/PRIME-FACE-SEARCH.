@@ -141,8 +141,32 @@ object SearchAggregator {
             }
         }.awaitAll()
         val raw = outcomes.flatMap { it.items }
-        val (unique, removed) = deduplicate(raw)
+        // HTML fallbacks often contain navigation links and unrelated anchors.
+        // Keep only results whose title/snippet/URL match the actual user query.
+        val relevant = filterRelevant(raw, query)
+        val (unique, removed) = deduplicate(relevant)
         SearchRunResult(unique, outcomes.map { it.status }, removed)
+    }
+
+    internal fun filterRelevant(items: List<SearchResultItem>, query: String): List<SearchResultItem> {
+        val stopWords = setOf("the", "and", "for", "with", "from", "про", "для", "та", "або", "як", "що")
+        fun tokens(value: String): Set<String> = Regex("[\\p{L}\\p{N}]{2,}")
+            .findAll(value.lowercase(java.util.Locale.ROOT))
+            .map { it.value }
+            .filterNot { it in stopWords }
+            .toSet()
+
+        val queryTokens = tokens(query)
+        if (queryTokens.isEmpty()) return items
+        val minimumMatches = when {
+            queryTokens.size == 1 -> 1
+            queryTokens.size == 2 -> 2
+            else -> kotlin.math.ceil(queryTokens.size * 0.6).toInt().coerceAtLeast(2)
+        }
+        return items.filter { item ->
+            val searchable = tokens("${item.title} ${item.snippet.orEmpty()} ${item.url}")
+            queryTokens.count { it in searchable } >= minimumMatches
+        }
     }
 
     private data class SourceSearchOutcome(

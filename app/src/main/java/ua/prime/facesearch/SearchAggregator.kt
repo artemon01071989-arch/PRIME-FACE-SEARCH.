@@ -300,8 +300,25 @@ object SearchAggregator {
                         !uri.host.equals("duckduckgo.com", true) &&
                         !uri.host.equals("www.duckduckgo.com", true)
                 }
-                val title = image.attr("alt").ifBlank { anchor?.text()?.trim().orEmpty() }
-                    .ifBlank { "Зображення" }
+                val title = image.attr("alt").ifBlank { image.attr("title") }
+                    .ifBlank { anchor?.text()?.trim().orEmpty() }.replace(Regex("\\s+"), " ").trim()
+                val normalizedTitle = title.lowercase()
+                val genericUiLabels = setOf(
+                    "logo", "icon", "menu", "search", "settings", "close", "back", "next",
+                    "previous", "profile", "account", "avatar", "home", "facebook", "instagram",
+                    "youtube", "twitter", "x", "google", "duckduckgo", "bing"
+                )
+                val path = imageUri.path.orEmpty().lowercase()
+                val width = image.attr("width").toIntOrNull()
+                val height = image.attr("height").toIntOrNull()
+                val obviouslyTiny = (width != null && width < 64) || (height != null && height < 64)
+                val obviousUiAsset = path.contains("favicon") || path.contains("sprite") ||
+                    path.contains("tracking") || path.contains("pixel") ||
+                    path.substringAfterLast('/').let { it == "logo.png" || it == "logo.svg" || it == "icon.png" || it == "icon.svg" }
+                // A result needs a descriptive label or a real external landing page.
+                // This excludes unlabeled navigation images and common UI assets.
+                if (title.isBlank() || normalizedTitle in genericUiLabels || obviouslyTiny || obviousUiAsset ||
+                    (landing == null && title.length < 4)) return@mapNotNull null
                 SearchResultItem(
                     url = landing ?: imageUri.toString(),
                     title = title.take(240),

@@ -131,14 +131,9 @@ object LocalFaceAnalyzer {
             loadedSFacePath == sFaceFile.absolutePath && detector != null && recognizer != null
         ) return
         val newDetector = FaceDetectorYN.create(yuNetFile.absolutePath, "", Size(320.0, 320.0), 0.85f, 0.3f, 5000)
-        val newRecognizer = try {
-            FaceRecognizerSF.create(sFaceFile.absolutePath, "")
-        } catch (error: Exception) {
-            newDetector.clear()
-            throw error
-        }
-        detector?.clear()
-        recognizer?.clear()
+        // Publish the new pair only after both native networks were created successfully.
+        // OpenCV's generated Java wrappers do not expose clear() on these classes.
+        val newRecognizer = FaceRecognizerSF.create(sFaceFile.absolutePath, "")
         detector = newDetector
         recognizer = newRecognizer
         loadedYuNetPath = yuNetFile.absolutePath

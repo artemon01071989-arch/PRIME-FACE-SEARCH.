@@ -188,7 +188,7 @@ private fun PrimeFaceSearchApp() {
 
         val sections = listOf(
             "home" to "🏠 ГОЛОВНА",
-            "face" to "👤 ПОШУК ОБЛИЧЧЯ",
+            "face" to "👤 ОБЛИЧЧЯ",
             "search" to "🔍 ВЕБПОШУК",
             "models" to "🤖 МОДЕЛІ",
             "results" to "📊 РЕЗУЛЬТАТИ",
@@ -198,32 +198,36 @@ private fun PrimeFaceSearchApp() {
             "settings" to "⚙️ НАЛАШТУВАННЯ"
         )
 
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            sections.take(4).forEach { (key, label) ->
-                Button(
-                    onClick = { selectedSection = key },
-                    modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = if (selectedSection == key) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
-                        contentColor = if (selectedSection == key) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
-                    ),
-                    shape = RoundedCornerShape(6.dp)
-                ) { Text(label, fontSize = 9.sp, fontWeight = FontWeight.Medium, maxLines = 1) }
+        // Three balanced rows keep every destination readable on narrow phones.
+        sections.chunked(3).forEach { rowSections ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                rowSections.forEach { (key, label) ->
+                    Button(
+                        onClick = { selectedSection = key },
+                        modifier = Modifier.weight(1f).height(52.dp),
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 2.dp, vertical = 4.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (selectedSection == key) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
+                            contentColor = if (selectedSection == key) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+                        ),
+                        shape = RoundedCornerShape(8.dp)
+                    ) {
+                        Text(
+                            label,
+                            fontSize = 9.sp,
+                            lineHeight = 11.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 2,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
             }
-        }
-        Spacer(modifier = Modifier.height(4.dp))
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            sections.drop(4).forEach { (key, label) ->
-                Button(
-                    onClick = { selectedSection = key },
-                    modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = if (selectedSection == key) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
-                        contentColor = if (selectedSection == key) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
-                    ),
-                    shape = RoundedCornerShape(6.dp)
-                ) { Text(label, fontSize = 9.sp, fontWeight = FontWeight.Medium, maxLines = 1) }
-            }
+            Spacer(modifier = Modifier.height(5.dp))
         }
 
         Spacer(modifier = Modifier.height(16.dp))
@@ -397,6 +401,53 @@ private fun SearchSection(
     result: AggregatedSearchResult?, error: String?, onSearch: () -> Unit,
     onOpen: (String) -> Unit
 ) {
+    var selectedPhoto by remember { mutableStateOf<SearchResultItem?>(null) }
+
+    selectedPhoto?.let { photo ->
+        androidx.compose.ui.window.Dialog(onDismissRequest = { selectedPhoto = null }) {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(14.dp)) {
+                    Text(
+                        photo.title,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    AsyncImage(
+                        model = photo.url,
+                        contentDescription = photo.title,
+                        contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+                        modifier = Modifier.fillMaxWidth().height(360.dp)
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(photo.source, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f), fontSize = 11.sp)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = { selectedPhoto = null }, modifier = Modifier.weight(1f)) {
+                            Text("ЗАКРИТИ")
+                        }
+                        Button(
+                            onClick = {
+                                val sourceUrl = photo.snippet?.takeIf {
+                                    it.startsWith("https://", true) || it.startsWith("http://", true)
+                                } ?: photo.url
+                                selectedPhoto = null
+                                onOpen(sourceUrl)
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) { Text("ДЖЕРЕЛО") }
+                    }
+                }
+            }
+        }
+    }
+
     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(16.dp)) {
             Text("ЄДИНИЙ ПОШУК", color = MaterialTheme.colorScheme.primary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
@@ -521,7 +572,7 @@ private fun UnifiedResultsSection(
                     Text("Фото:", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                     page.photos.forEach { item ->
                         Row(
-                            modifier = Modifier.fillMaxWidth().clickable { onOpen(item.url) }.padding(vertical = 5.dp),
+                            modifier = Modifier.fillMaxWidth().clickable { selectedPhoto = item }.padding(vertical = 5.dp),
                             horizontalArrangement = Arrangement.spacedBy(9.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {

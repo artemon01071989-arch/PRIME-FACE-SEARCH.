@@ -342,9 +342,9 @@ private fun PrimeFaceSearchApp(
                                     id = System.currentTimeMillis().toString(),
                                     query = searchQuery,
                                     searchType = "unified",
-                                    sourcesUsed = SearchAggregator.sources.map { it.name },
+                                    sourcesUsed = run.statuses.filter { it.status == SourceStatus.COMPLETED }.map { it.sourceName },
                                     resultCount = unique.size,
-                                    status = "completed",
+                                    status = if (run.statuses.any { it.status == SourceStatus.COMPLETED }) "completed" else "failed",
                                     timestampMillis = System.currentTimeMillis(),
                                     resultUrls = unique.map { it.url }
                                 ))

@@ -700,7 +700,7 @@ private fun FaceAnalysisSection(
             }
             Button(
                 onClick = onAnalyze,
-                enabled = primaryUri != null && primaryBitmap != null && !isLoadingPrimary && !isAnalyzing,
+                enabled = !isLoadingPrimary && !isAnalyzing,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = MaterialTheme.colorScheme.primary,
@@ -711,6 +711,8 @@ private fun FaceAnalysisSection(
                     when {
                         isLoadingPrimary -> "ЗАВАНТАЖУЮ ФОТО…"
                         isAnalyzing -> "АНАЛІЗУЮ ФОТО…"
+                        primaryUri == null -> "ОБЕРІТЬ ФОТО ДЛЯ АНАЛІЗУ"
+                        primaryBitmap == null -> "ФОТО НЕ ГОТОВЕ — ПЕРЕОБЕРІТЬ"
                         isInstalling -> "МОДЕЛІ ГОТУЮТЬСЯ — АНАЛІЗ ЗАПУСТИТЬСЯ ПІСЛЯ ПІДГОТОВКИ"
                         !modelStatus.ready -> "ПІДГОТУВАТИ МОДЕЛІ ТА ЗНАЙТИ ОБЛИЧЧЯ"
                         else -> "ЗНАЙТИ ОБЛИЧЧЯ (YuNet + SFace)"
@@ -746,11 +748,13 @@ private fun FaceAnalysisSection(
                     Text("Друге фото вибране, але не вдалося декодувати його для перегляду.", color = StatusRed, fontSize = 12.sp)
                 }
             }
-            Button(onClick = onCompare, enabled = primaryUri != null && secondaryUri != null && primaryBitmap != null && secondaryBitmap != null && !isLoadingPrimary && !isLoadingSecondary && !isComparing, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
+            Button(onClick = onCompare, enabled = !isLoadingPrimary && !isLoadingSecondary && !isComparing, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
                 Text(
                     when {
                         isLoadingPrimary || isLoadingSecondary -> "ЗАВАНТАЖЕННЯ ФОТО…"
                         isComparing -> "ПОРІВНЮЮ…"
+                        primaryUri == null || secondaryUri == null -> "ОБЕРІТЬ ДВА ФОТО ДЛЯ ПОРІВНЯННЯ"
+                        primaryBitmap == null || secondaryBitmap == null -> "ФОТО НЕ ГОТОВІ — ПЕРЕОБЕРІТЬ"
                         isInstalling -> "МОДЕЛІ ГОТУЮТЬСЯ — ПОРІВНЯННЯ ЗАПУСТИТЬСЯ ПІСЛЯ ПІДГОТОВКИ"
                         !modelStatus.ready -> "ПІДГОТУВАТИ МОДЕЛІ ТА ПОРІВНЯТИ"
                         else -> "ПОРІВНЯТИ СХОЖІСТЬ"

@@ -271,7 +271,13 @@ private fun PrimeFaceSearchApp() {
                                 isSearching = false
                             }
                         }
-                    }
+                    },
+                onOpen = { url ->
+                    runCatching {
+                        val target = Uri.parse(url)
+                        require(target.scheme == "https" || target.scheme == "http")
+                        context.startActivity(Intent(Intent.ACTION_VIEW, target))
+                    }.onFailure { searchError = "Не вдалося відкрити посилання: ${it.message ?: "помилка"}" }
                 }
             )
             "models" -> ModelsSection(modelStatus, isDownloadingModels, modelError, onInstall = {
@@ -293,6 +299,13 @@ private fun PrimeFaceSearchApp() {
                     paginator?.let { p ->
                         loadedPage = p.loadNextPage()
                     }
+                },
+                onOpen = { url ->
+                    runCatching {
+                        val target = Uri.parse(url)
+                        require(target.scheme == "https" || target.scheme == "http")
+                        context.startActivity(Intent(Intent.ACTION_VIEW, target))
+                    }.onFailure { searchError = "Не вдалося відкрити посилання: ${it.message ?: "помилка"}" }
                 }
             )
             "gallery" -> GallerySection(
@@ -378,7 +391,8 @@ private fun HomeSection() {
 @Composable
 private fun SearchSection(
     query: String, onQueryChange: (String) -> Unit, isSearching: Boolean,
-    result: AggregatedSearchResult?, error: String?, onSearch: () -> Unit
+    result: AggregatedSearchResult?, error: String?, onSearch: () -> Unit,
+    onOpen: (String) -> Unit
 ) {
     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(16.dp)) {
@@ -422,7 +436,7 @@ private fun SearchSection(
                 Spacer(modifier = Modifier.height(8.dp))
                 Text("Результати:", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                 r.items.take(20).forEach { item ->
-                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.background), shape = RoundedCornerShape(6.dp), modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
+                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.background), shape = RoundedCornerShape(6.dp), modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp).clickable { onOpen(item.url) }) {
                         Column(modifier = Modifier.padding(8.dp)) {
                             Text(item.title, color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(item.url, color = MaterialTheme.colorScheme.primary, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -468,7 +482,8 @@ private fun UnifiedResultsSection(
     astra: AstraAi.AnalysisResult?,
     paginator: ResultPaginator?,
     loadedPage: PaginatedResult?,
-    onShowMore: () -> Unit
+    onShowMore: () -> Unit,
+    onOpen: (String) -> Unit
 ) {
     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(16.dp)) {
@@ -487,15 +502,15 @@ private fun UnifiedResultsSection(
                     Text("Фото:", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                     page.photos.take(10).forEach { item ->
                         Spacer(modifier = Modifier.height(2.dp))
-                        Text("• ${item.title} (${item.source})", color = MaterialTheme.colorScheme.onSurface, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text("  ${item.url}", color = MaterialTheme.colorScheme.primary, fontSize = 9.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text("• ${item.title} (${item.source})", color = MaterialTheme.colorScheme.onSurface, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.clickable { onOpen(item.url) })
+                        Text("  ${item.url}", color = MaterialTheme.colorScheme.primary, fontSize = 9.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.clickable { onOpen(item.url) })
                     }
                     // Video items
                     Text("Відео:", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                     page.videos.take(5).forEach { item ->
                         Spacer(modifier = Modifier.height(2.dp))
-                        Text("• ${item.title} (${item.source})", color = MaterialTheme.colorScheme.onSurface, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text("  ${item.url}", color = MaterialTheme.colorScheme.primary, fontSize = 9.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text("• ${item.title} (${item.source})", color = MaterialTheme.colorScheme.onSurface, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.clickable { onOpen(item.url) })
+                        Text("  ${item.url}", color = MaterialTheme.colorScheme.primary, fontSize = 9.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.clickable { onOpen(item.url) })
                     }
                     val p = paginator
                     if (p?.hasMore() == true) {

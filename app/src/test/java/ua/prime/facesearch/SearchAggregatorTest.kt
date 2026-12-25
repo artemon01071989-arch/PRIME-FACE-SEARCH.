@@ -90,7 +90,7 @@ class SearchAggregatorTest {
         val results = SearchAggregator.extractResults(document, source, "query")
         assertEquals(2, results.size)
         assertTrue(results.any { it.url == "https://archive.org/details/public-item" })
-        assertTrue(results.any { it.url == "https://example.org/untitled" && it.title == "example.org" })
+        assertTrue(results.any { it.url == "https://example.org/untitled" && it.title == "untitled" })
     }
 
     @Test

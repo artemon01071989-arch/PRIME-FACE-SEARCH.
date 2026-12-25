@@ -152,6 +152,27 @@ class SearchAggregatorTest {
     }
 
     @Test
+    fun imageParserRejectsUnlabeledNavigationAndCommonUiImages() {
+        val source = SearchAggregator.SearchSource(
+            "Google Images",
+            "https://www.google.com/search?tbm=isch&q={query}",
+            SearchResultType.PHOTO
+        )
+        val document = org.jsoup.Jsoup.parse(
+            """<header><img src="https://cdn.example.org/logo.png" alt="Logo"></header>
+               <nav><img src="https://cdn.example.org/menu.png"></nav>
+               <div class="result"><a href="https://example.org/portrait">
+                 <img data-src="https://cdn.example.org/jane.jpg" alt="Jane Doe portrait">
+               </a></div>""",
+            "https://www.google.com/search?tbm=isch&q=Jane"
+        )
+        val results = SearchAggregator.extractResults(document, source, "Jane")
+        assertEquals(1, results.size)
+        assertEquals("https://example.org/portrait", results.single().url)
+        assertEquals("Jane Doe portrait", results.single().title)
+    }
+
+    @Test
     fun openverseParserReturnsRealImageLandingLinks() {
         val source = SearchAggregator.SearchSource("Openverse Images", "https://api.openverse.org/v1/images/?q={query}", SearchResultType.PHOTO)
         val json = """{"results":[{"title":"Portrait","foreign_landing_url":"https://example.org/photo","url":"https://images.example.org/a.jpg","thumbnail":"https://images.example.org/thumb.jpg","creator":"Photographer"}]}"""

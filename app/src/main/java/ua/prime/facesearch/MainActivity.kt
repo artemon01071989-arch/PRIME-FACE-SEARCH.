@@ -175,6 +175,7 @@ private fun PrimeFaceSearchApp(
         isAnalyzing = false
         isComparing = false
         comparisonText = null
+        analysis = null
         analysis2 = null
         val requestId = primaryPhotoRequestId + 1
         primaryPhotoRequestId = requestId
@@ -410,8 +411,8 @@ private fun PrimeFaceSearchApp(
                                         modelStatus = FaceModelManager.status(context)
                                     }
                                 } finally {
+                                    isDownloadingModels = false
                                     if (faceOperationRequestId == operationId) {
-                                        isDownloadingModels = false
                                         isAnalyzing = false
                                     }
                                 }
@@ -466,8 +467,8 @@ private fun PrimeFaceSearchApp(
                                         modelStatus = FaceModelManager.status(context)
                                     }
                                 } finally {
+                                    isDownloadingModels = false
                                     if (faceOperationRequestId == operationId) {
-                                        isDownloadingModels = false
                                         isComparing = false
                                     }
                                 }

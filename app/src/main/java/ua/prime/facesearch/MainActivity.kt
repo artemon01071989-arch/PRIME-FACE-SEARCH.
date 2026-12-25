@@ -173,6 +173,41 @@ private fun PrimeFaceSearchApp(
         }
     }
 
+    // Google Photos / Android cloud media picker. Google Photos can expose backed-up
+    // media through Android's cloud media provider when the user enables that setting.
+    val googlePhotosPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            photoUri = uri
+            analysis = null
+            photoError = null
+            comparison = null
+            try { photoBitmap = decodeSelectedBitmap(context, uri) }
+            catch (e: Exception) { photoError = e.message ?: "Помилка завантаження фото з Google Фото." }
+        }
+    }
+
+    // Google Drive is exposed through Android's Storage Access Framework provider.
+    // The user chooses the account/file in the system UI; persist read permission.
+    val drivePhotoPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    uri, Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            }
+            photoUri = uri
+            analysis = null
+            photoError = null
+            comparison = null
+            try { photoBitmap = decodeSelectedBitmap(context, uri) }
+            catch (e: Exception) { photoError = e.message ?: "Не вдалося прочитати фото з Google Диска." }
+        }
+    }
+
     // Second photo picker
     val photoPicker2 = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
@@ -259,7 +294,12 @@ private fun PrimeFaceSearchApp(
                 isAnalyzing = isAnalyzing,
                 isComparing = isComparing,
                 error = photoError ?: photo2Error ?: modelError,
-                onPickPrimary = { photoPicker.launch("image/*") },
+                onPickPrimary = { googlePhotosPicker.launch(
+                    androidx.activity.result.PickVisualMediaRequest(
+                        ActivityResultContracts.PickVisualMedia.ImageOnly
+                    )
+                ) },
+                onPickDrive = { drivePhotoPicker.launch(arrayOf("image/*")) },
                 onPickSecondary = { photoPicker2.launch("image/*") },
                 onInstallModels = {
                     isDownloadingModels = true
@@ -477,6 +517,7 @@ private fun FaceAnalysisSection(
     isComparing: Boolean,
     error: String?,
     onPickPrimary: () -> Unit,
+    onPickDrive: () -> Unit,
     onPickSecondary: () -> Unit,
     onInstallModels: () -> Unit,
     onAnalyze: () -> Unit,
@@ -500,7 +541,16 @@ private fun FaceAnalysisSection(
             }
             Spacer(Modifier.height(12.dp))
             Text("ФОТО ДЛЯ АНАЛІЗУ", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-            Button(onClick = onPickPrimary, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text(if (primaryUri == null) "ОБРАТИ ПЕРШЕ ФОТО" else "ЗАМІНИТИ ПЕРШЕ ФОТО") }
+            Button(onClick = onPickPrimary, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
+                Text(if (primaryUri == null) "ОБРАТИ З GOOGLE ФОТО / ГАЛЕРЕЇ" else "ЗАМІНИТИ ФОТО З GOOGLE ФОТО")
+            }
+            Button(onClick = onPickDrive, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
+                Text("ОБРАТИ ФОТО З GOOGLE ДИСКА")
+            }
+            Text(
+                "Google Фото: дозвольте хмарні фото в системному Photo Picker. Google Диск: виберіть файл у вікні Диска.",
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f), fontSize = 11.sp
+            )
             primaryUri?.let { AsyncImage(model = it, contentDescription = "Перше вибране фото", modifier = Modifier.fillMaxWidth().height(180.dp)) }
             Button(
                 onClick = onAnalyze,

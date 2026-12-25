@@ -49,6 +49,26 @@ class FaceComparisonReportTest {
     }
 
     @Test
+    fun reportUsesBestPairWhenPhotosContainMultipleFaces() {
+        val firstPhoto = LocalFaceAnalysis(
+            100, 100,
+            listOf(
+                face(30f, 30f, 0.9f).copy(embedding = floatArrayOf(1f, 0f, 0f)),
+                face(30f, 30f, 0.9f).copy(embedding = floatArrayOf(0f, 1f, 0f))
+            )
+        )
+        val secondPhoto = analysis(
+            100, 100,
+            face(30f, 30f, 0.9f).copy(embedding = floatArrayOf(0f, 1f, 0f))
+        )
+
+        val report = FaceComparisonReportBuilder.build(firstPhoto, secondPhoto)
+
+        assertEquals(100, report.similarityPercent)
+        assertTrue(report.warnings.any { it.contains("перевірено всі пари") })
+    }
+
+    @Test
     fun explanationIsNotEmpty() {
         val a1 = analysis(100, 100, face(30f, 30f, 0.9f))
         val a2 = analysis(100, 100, face(30f, 30f, 0.9f))

@@ -3,6 +3,7 @@ package ua.prime.facesearch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.jsoup.Jsoup
 
 class SearchAggregatorTest {
 
@@ -56,6 +57,61 @@ class SearchAggregatorTest {
         )
         val dups = SearchAggregator.findCrossSourceDuplicates(items)
         assertEquals(1, dups.size)
+    }
+
+
+    @Test
+    fun parsesDuckDuckGoPageResultsFromHtml() {
+        val html = """
+            <div class="result">
+              <a class="result__a" href="https://example.org/person">Example person</a>
+              <a class="result__snippet">Public profile snippet</a>
+            </div>
+        """.trimIndent()
+        val results = SearchAggregator.parseDuckDuckGo(Jsoup.parse(html))
+        assertEquals(1, results.size)
+        assertEquals("https://example.org/person", results.single().url)
+        assertEquals(SearchResultType.PAGE, results.single().type)
+    }
+
+    @Test
+    fun parsesBingPageResultsFromHtml() {
+        val html = """
+            <li class="b_algo">
+              <h2><a href="https://example.org/article">Example article</a></h2>
+              <p>Relevant description</p>
+            </li>
+        """.trimIndent()
+        val results = SearchAggregator.parseBing(Jsoup.parse(html))
+        assertEquals(1, results.size)
+        assertEquals("Example article", results.single().title)
+        assertEquals(SearchResultType.PAGE, results.single().type)
+    }
+
+    @Test
+    fun parsesBingImageResultsFromMetadata() {
+        val html = """
+            <a class="iusc" m='{"murl":"https://images.example.org/photo.jpg","t":"Portrait","purl":"https://example.org/page"}'></a>
+        """.trimIndent()
+        val results = SearchAggregator.parseBingImages(Jsoup.parse(html))
+        assertEquals(1, results.size)
+        assertEquals("https://images.example.org/photo.jpg", results.single().url)
+        assertEquals(SearchResultType.PHOTO, results.single().type)
+    }
+
+    @Test
+    fun parsesBingVideoResultLinks() {
+        val html = """
+            <div class="mc_vtvc">
+              <a href="https://www.youtube.com/watch?v=abc123" aria-label="Video about the subject">
+                <img alt="Video thumbnail" />
+              </a>
+            </div>
+        """.trimIndent()
+        val results = SearchAggregator.parseBingVideos(Jsoup.parse(html))
+        assertEquals(1, results.size)
+        assertEquals("https://www.youtube.com/watch?v=abc123", results.single().url)
+        assertEquals(SearchResultType.VIDEO, results.single().type)
     }
 
     @Test

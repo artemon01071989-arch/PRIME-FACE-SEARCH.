@@ -57,7 +57,11 @@ object SearchAggregator {
         SearchSource("Google Videos", "https://www.google.com/search?tbm=vid&q={query}", SearchResultType.VIDEO),
         SearchSource("Bing Videos", "https://www.bing.com/videos/search?q={query}", SearchResultType.VIDEO),
         SearchSource("YouTube", "https://www.youtube.com/results?search_query={query}", SearchResultType.VIDEO),
-        SearchSource("Internet Archive", "https://archive.org/search?query={query}")
+        SearchSource("Openverse Images", "https://api.openverse.org/v1/images/?q={query}&page_size=20", SearchResultType.PHOTO),
+        SearchSource("Wikimedia Commons", "https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrsearch={query}&gsrnamespace=6&gsrlimit=20&prop=imageinfo&iiprop=url&iiurlwidth=640&format=json&origin=*", SearchResultType.PHOTO),
+        SearchSource("Internet Archive API", "https://archive.org/advancedsearch.php?q={query}&fl[]=identifier,title,mediatype&rows=20&page=1&output=json"),
+        SearchSource("GDELT News", "https://api.gdeltproject.org/api/v2/doc/doc?query={query}&mode=ArtList&format=json&maxrecords=20"),
+        SearchSource("Crossref Works", "https://api.crossref.org/works?query.bibliographic={query}&rows=20")
     )
 
     private val client: OkHttpClient by lazy {
@@ -120,11 +124,86 @@ object SearchAggregator {
             if (html.isBlank()) return SourceSearchOutcome(emptyList(),
                 SourceStatusUpdate(source.name, SourceStatus.UNAVAILABLE, 0, "Порожня відповідь"))
 
+            val apiResults = extractApiResults(source, html)
+            if (apiResults != null) {
+                val finalStatus = if (apiResults.isEmpty()) SourceStatus.UNAVAILABLE else SourceStatus.COMPLETED
+                val message = if (apiResults.isEmpty()) "API не повернув розпізнаваних результатів." else null
+                return SourceSearchOutcome(apiResults, SourceStatusUpdate(source.name, finalStatus, apiResults.size, message))
+            }
+
             val doc = Jsoup.parse(html, response.request.url.toString())
             val extracted = extractResults(doc, source, query)
             val finalStatus = if (extracted.isEmpty()) SourceStatus.UNAVAILABLE else SourceStatus.COMPLETED
             val message = if (extracted.isEmpty()) "Сторінка не повернула розпізнаваних результатів (можливий JS/CAPTCHA)." else null
             return SourceSearchOutcome(extracted, SourceStatusUpdate(source.name, finalStatus, extracted.size, message))
+        }
+    }
+
+    /** Parse stable public JSON endpoints without scraping their HTML shells. */
+    internal fun extractApiResults(source: SearchSource, body: String): List<SearchResultItem>? {
+        return when (source.name) {
+            "Openverse Images" -> {
+                val rows = org.json.JSONObject(body).optJSONArray("results") ?: return emptyList()
+                (0 until rows.length()).mapNotNull { index ->
+                    val item = rows.optJSONObject(index) ?: return@mapNotNull null
+                    val url = item.optString("foreign_landing_url").ifBlank { item.optString("url") }
+                    if (!url.startsWith("https://") && !url.startsWith("http://")) return@mapNotNull null
+                    SearchResultItem(url, item.optString("title").ifBlank { "Openverse image" }.take(240),
+                        source.name, SearchResultType.PHOTO, item.optString("creator").takeIf { it.isNotBlank() })
+                }
+            }
+            "Wikimedia Commons" -> {
+                val pages = org.json.JSONObject(body).optJSONObject("query")?.optJSONObject("pages")
+                    ?: return emptyList()
+                val keys = pages.keys()
+                buildList {
+                    while (keys.hasNext()) {
+                        val page = pages.optJSONObject(keys.next()) ?: continue
+                        val url = page.optString("fullurl").ifBlank {
+                            "https://commons.wikimedia.org/wiki/" + URLEncoder.encode(page.optString("title"), "UTF-8")
+                        }
+                        if (url.startsWith("https://")) add(
+                            SearchResultItem(url, page.optString("title").removePrefix("File:").take(240),
+                                source.name, SearchResultType.PHOTO)
+                        )
+                    }
+                }
+            }
+            "Internet Archive API" -> {
+                val docs = org.json.JSONObject(body).optJSONObject("response")?.optJSONArray("docs")
+                    ?: return emptyList()
+                (0 until docs.length()).mapNotNull { index ->
+                    val item = docs.optJSONObject(index) ?: return@mapNotNull null
+                    val id = item.optString("identifier")
+                    if (id.isBlank()) return@mapNotNull null
+                    val type = if (item.optString("mediatype") == "movies") SearchResultType.VIDEO else SearchResultType.PAGE
+                    SearchResultItem("https://archive.org/details/$id",
+                        item.optString("title").ifBlank { id }.take(240), source.name, type)
+                }
+            }
+            "GDELT News" -> {
+                val rows = org.json.JSONObject(body).optJSONArray("articles") ?: return emptyList()
+                (0 until rows.length()).mapNotNull { index ->
+                    val item = rows.optJSONObject(index) ?: return@mapNotNull null
+                    val url = item.optString("url")
+                    if (!url.startsWith("https://") && !url.startsWith("http://")) return@mapNotNull null
+                    SearchResultItem(url, item.optString("title").ifBlank { "News article" }.take(240),
+                        source.name, SearchResultType.PAGE, item.optString("domain").takeIf { it.isNotBlank() })
+                }
+            }
+            "Crossref Works" -> {
+                val rows = org.json.JSONObject(body).optJSONObject("message")?.optJSONArray("items")
+                    ?: return emptyList()
+                (0 until rows.length()).mapNotNull { index ->
+                    val item = rows.optJSONObject(index) ?: return@mapNotNull null
+                    val url = item.optString("URL")
+                    if (!url.startsWith("https://") && !url.startsWith("http://")) return@mapNotNull null
+                    val title = item.optJSONArray("title")?.optString(0).orEmpty()
+                    SearchResultItem(url, title.ifBlank { "Research publication" }.take(240),
+                        source.name, SearchResultType.PAGE, item.optString("publisher").takeIf { it.isNotBlank() })
+                }
+            }
+            else -> null
         }
     }
 

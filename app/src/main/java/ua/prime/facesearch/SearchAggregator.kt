@@ -314,12 +314,14 @@ object SearchAggregator {
         }
 
         val anchors = linkedSetOf<org.jsoup.nodes.Element>()
-        doc.select("a.result__a, a[data-testid=result-title-a], a:has(h3), a:has(h2), a.heading-serpresult, .web-result a[href], .result a[href], a.ob, a#video-title, a[href*='/watch?v=']").forEach { anchors.add(it) }
-        if (anchors.isEmpty()) {
-            doc.select("a[href]").forEach { a ->
-                if (a.text().trim().length >= 12) anchors.add(a)
-            }
-        }
+        // Only parse links inside recognizable search-result structures. The old
+        // page-wide fallback accepted navigation, footer, privacy and recommendation
+        // links as if they were answers to the user's query.
+        doc.select(
+            "a.result__a, a[data-testid=result-title-a], a:has(h3), a:has(h2), " +
+            "a.heading-serpresult, .web-result a[href], .result a[href], " +
+            "li.b_algo h2 a[href], .g a[href], a.ob, a#video-title, a[href*='/watch?v=']"
+        ).forEach { anchors.add(it) }
 
         val ownHosts = setOf(
             "google.com", "bing.com", "duckduckgo.com", "brave.com", "search.yahoo.com",

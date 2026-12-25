@@ -62,9 +62,11 @@ fun FaceSearchScreen() {
     var queryUri by remember { mutableStateOf<Uri?>(null) }
     var imageUrl by remember { mutableStateOf("") }
     var queryBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var queryPreviewError by remember { mutableStateOf<String?>(null) }
     var queryAnalysis by remember { mutableStateOf<LocalFaceAnalysis?>(null) }
     var comparisonUri by remember { mutableStateOf<Uri?>(null) }
     var comparisonBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var comparisonPreviewError by remember { mutableStateOf<String?>(null) }
     var comparisonAnalysis by remember { mutableStateOf<LocalFaceAnalysis?>(null) }
     var comparisonReport by remember { mutableStateOf<FaceComparisonReport?>(null) }
 
@@ -107,6 +109,9 @@ fun FaceSearchScreen() {
 
     val queryPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) {
+            queryPreviewError = null
+            queryBitmap = null
+            queryUri = null
             try { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) { }
             scope.launch {
                 try {
@@ -119,7 +124,8 @@ fun FaceSearchScreen() {
                     error = null
                     status = "Еталонне фото завантажено. Натисніть «ЗНАЙТИ СХОЖІ ОБЛИЧЧЯ»."
                 } catch (e: Exception) {
-                    error = e.message ?: "Не вдалося відкрити еталонне фото."
+                    queryPreviewError = e.message ?: "Не вдалося відкрити еталонне фото."
+                    error = queryPreviewError
                 }
             }
         }
@@ -138,13 +144,15 @@ fun FaceSearchScreen() {
                 val bitmap = withContext(Dispatchers.IO) { downloadFaceBitmap(submittedUrl) }
                 queryBitmap?.takeIf { it !== comparisonBitmap }?.recycle()
                 queryBitmap = bitmap
+                queryPreviewError = null
                 queryUri = null
                 queryAnalysis = null
                 hits = emptyList()
                 comparisonReport = null
                 status = "Фото за посиланням завантажено. Натисніть «ЗНАЙТИ СХОЖІ ОБЛИЧЧЯ»."
             } catch (e: Exception) {
-                error = e.message ?: "Не вдалося завантажити фото за посиланням."
+                queryPreviewError = e.message ?: "Не вдалося завантажити фото за посиланням."
+                error = queryPreviewError
             } finally {
                 working = false
             }
@@ -153,6 +161,9 @@ fun FaceSearchScreen() {
 
     val comparisonPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) {
+            comparisonPreviewError = null
+            comparisonBitmap = null
+            comparisonUri = null
             try { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) { }
             scope.launch {
                 try {
@@ -162,7 +173,8 @@ fun FaceSearchScreen() {
                     comparisonReport = null
                     error = null
                 } catch (e: Exception) {
-                    error = e.message ?: "Не вдалося відкрити друге фото."
+                    comparisonPreviewError = e.message ?: "Не вдалося відкрити друге фото."
+                    error = comparisonPreviewError
                 }
             }
         }
@@ -335,6 +347,13 @@ fun FaceSearchScreen() {
                     modifier = Modifier.size(160.dp).clip(RoundedCornerShape(8.dp))
                 )
             }
+            if (queryBitmap == null) {
+                Text(
+                    queryPreviewError ?: "Попередній перегляд з’явиться після успішного відкриття фото.",
+                    color = if (queryPreviewError != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f),
+                    fontSize = 11.sp
+                )
+            }
             OutlinedTextField(
                 value = imageUrl,
                 onValueChange = { imageUrl = it },
@@ -359,7 +378,7 @@ fun FaceSearchScreen() {
 
             Spacer(Modifier.height(12.dp))
             Button(onClick = { runFaceSearch() }, enabled = queryBitmap != null && !working, modifier = Modifier.fillMaxWidth()) {
-                Text(if (working) "АНАЛІЗУЮ…" else "ЗНАЙТИ СХОЖІ ОБЛИЧЧЯ")
+                Text(if (working) "АНАЛІЗУЮ…" else "ЗНАЙТИ СХОЖІ У МОЇЙ ЛОКАЛЬНІЙ БАЗІ")
             }
 
             Spacer(Modifier.height(12.dp))
@@ -371,6 +390,13 @@ fun FaceSearchScreen() {
                     contentDescription = "Друге фото для порівняння",
                     contentScale = ContentScale.Fit,
                     modifier = Modifier.size(160.dp).clip(RoundedCornerShape(8.dp))
+                )
+            }
+            if (comparisonBitmap == null) {
+                Text(
+                    comparisonPreviewError ?: "Друге фото ще не вибрано.",
+                    color = if (comparisonPreviewError != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f),
+                    fontSize = 11.sp
                 )
             }
             Button(onClick = { runComparison() }, enabled = queryBitmap != null && comparisonBitmap != null && !working, modifier = Modifier.fillMaxWidth()) {

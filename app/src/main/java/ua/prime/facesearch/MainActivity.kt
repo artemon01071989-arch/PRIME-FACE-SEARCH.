@@ -515,6 +515,8 @@ private fun PrimeFaceSearchApp(
                                     resultUrls = unique.map { it.url }
                                 ))
                                 historyEntries = searchHistory.entries
+                                // Take the user straight to the visual results gallery after search completes.
+                                selectedSection = "results"
                             } catch (e: Exception) {
                                 searchError = e.message ?: "Помилка пошуку."
                             } finally {
@@ -931,8 +933,11 @@ private fun UnifiedResultsSection(
                         Text("• ${item.title} (${item.source})", color = MaterialTheme.colorScheme.primary, fontSize = 11.sp,
                             maxLines = 2, overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.fillMaxWidth().clickable {
-                                runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(item.url))) }
+                                openSearchResult(context, item.url)
                             }.padding(vertical = 3.dp))
+                        Text(item.url, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f),
+                            fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.fillMaxWidth().clickable { openSearchResult(context, item.url) })
                     }
                 }
                 // Photo/video pagination
@@ -947,7 +952,7 @@ private fun UnifiedResultsSection(
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             rowItems.forEach { item ->
                                 SearchResultTile(item = item, modifier = Modifier.weight(1f)) {
-                                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(item.url))) }
+                                    openSearchResult(context, item.url)
                                 }
                             }
                             if (rowItems.size == 1) Spacer(modifier = Modifier.weight(1f))
@@ -964,7 +969,7 @@ private fun UnifiedResultsSection(
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             rowItems.forEach { item ->
                                 SearchResultTile(item = item, modifier = Modifier.weight(1f)) {
-                                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(item.url))) }
+                                    openSearchResult(context, item.url)
                                 }
                             }
                             if (rowItems.size == 1) Spacer(modifier = Modifier.weight(1f))
@@ -1005,6 +1010,24 @@ private fun UnifiedResultsSection(
                 Text("Джерел: ${a.sourceBreakdown.size} | Типів: ${a.typeBreakdown.size}", color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f), fontSize = 11.sp)
             }
         }
+    }
+}
+
+
+private fun openSearchResult(context: Context, rawUrl: String) {
+    val uri = runCatching { Uri.parse(rawUrl.trim()) }.getOrNull()
+    if (uri == null || (uri.scheme != "https" && uri.scheme != "http") || uri.host.isNullOrBlank()) {
+        android.widget.Toast.makeText(context, "Посилання некоректне або не підтримується.", android.widget.Toast.LENGTH_LONG).show()
+        return
+    }
+    try {
+        context.startActivity(Intent(Intent.ACTION_VIEW, uri))
+    } catch (error: Exception) {
+        android.widget.Toast.makeText(
+            context,
+            "Не вдалося відкрити посилання: ${error.message ?: error.javaClass.simpleName}",
+            android.widget.Toast.LENGTH_LONG
+        ).show()
     }
 }
 

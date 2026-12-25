@@ -83,6 +83,21 @@ fun FaceSearchScreen() {
         }
     }
 
+    LaunchedEffect(Unit) {
+        try {
+            val restored = withContext(Dispatchers.IO) {
+                EncryptedFaceEmbeddingStore.loadPhotoIndex(context.applicationContext)
+            }
+            library.addAll(restored)
+            indexedPhotos = library.photos
+            if (restored.isNotEmpty()) {
+                status = "Відновлено з зашифрованого сховища: ${restored.size} фото, ${restored.sumOf { it.faceCount }} облич."
+            }
+        } catch (e: Exception) {
+            error = "Не вдалося відновити зашифрований індекс: ${e.message ?: "невідома помилка"}"
+        }
+    }
+
     val queryPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             try { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) { }
@@ -183,8 +198,15 @@ fun FaceSearchScreen() {
                             failures += "${uri.lastPathSegment ?: "Фото"}: ${e.message ?: "помилка аналізу"}"
                         }
                     }
+                    try {
+                        withContext(Dispatchers.IO) {
+                            EncryptedFaceEmbeddingStore.replacePhotoIndex(context.applicationContext, library.photos)
+                        }
+                    } catch (e: Exception) {
+                        error = "Не вдалося зберегти зашифрований індекс: ${e.message ?: "невідома помилка"}"
+                    }
                     indexedPhotos = library.photos
-                    status = "Додано фото з обличчями: $added. Без виявлених облич: $noFaces. Усього в індексі: ${indexedPhotos.size}."
+                    status = "Додано фото з обличчями: $added. Без виявлених облич: $noFaces. Усього в індексі: ${indexedPhotos.size}. Індекс збережено локально в зашифрованому вигляді."
                     if (failures.isNotEmpty()) error = failures.take(3).joinToString("\n")
                 } finally {
                     working = false

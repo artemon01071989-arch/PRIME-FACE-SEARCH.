@@ -317,28 +317,14 @@ private fun PrimeFaceSearchApp() {
                         loadedPage = null
                         scope.launch {
                             try {
-                                val allResults = mutableListOf<SearchResultItem>()
-                                val statuses = mutableListOf<SourceStatusUpdate>()
-                                for (source in SearchAggregator.sources) {
-                                    statuses.add(SourceStatusUpdate(source.name, SourceStatus.SEARCHING))
-                                    try {
-                                        val url = SearchAggregator.buildUrl(source, searchQuery)
-                                        allResults.add(SearchResultItem(
-                                            url = url,
-                                            title = "Результат пошуку: $searchQuery",
-                                            source = source.name,
-                                            type = SearchResultType.PAGE
-                                        ))
-                                        statuses[statuses.lastIndex] = SourceStatusUpdate(source.name, SourceStatus.COMPLETED, 1)
-                                    } catch (e: Exception) {
-                                        statuses[statuses.lastIndex] = SourceStatusUpdate(source.name, SourceStatus.ERROR, 0, e.message)
-                                    }
-                                }
-                                val (unique, removed) = SearchAggregator.deduplicate(allResults)
+                                val run = SearchAggregator.searchAll(searchQuery)
+                                val unique = run.items
                                 val photos = unique.filter { it.type == SearchResultType.PHOTO }
                                 val videos = unique.filter { it.type == SearchResultType.VIDEO }
                                 val pag = ResultPaginator(photos, videos)
-                                searchResults = AggregatedSearchResult(unique, statuses, unique.size, removed)
+                                searchResults = AggregatedSearchResult(
+                                    unique, run.statuses, unique.size, run.duplicatesRemoved
+                                )
                                 astraResult = AstraAi.analyze(unique)
                                 paginator = pag
                                 loadedPage = pag.loadNextPage()

@@ -53,7 +53,8 @@ class GalleryManager(private val context: Context) {
         return _items.toList()
     }
 
-    val items: List<GalleryItem> get() = _items.toList()
+    val items: List<GalleryItem>
+        @Synchronized get() = _items.toList()
 
     @Synchronized
     fun import(uri: Uri, displayName: String, type: GalleryItemType): GalleryItem? {
@@ -90,23 +91,28 @@ class GalleryManager(private val context: Context) {
         }
     }
 
+    @Synchronized
     fun remove(id: String): Boolean {
         val item = _items.firstOrNull { it.id == id } ?: return false
         File(item.uri).delete()
         return _items.removeAll { it.id == id }
     }
 
+    @Synchronized
     fun clear() {
         storageDir.listFiles()?.forEach { it.delete() }
         _items.clear()
     }
 
+    @Synchronized
     fun findByType(type: GalleryItemType): List<GalleryItem> =
         _items.filter { it.type == type }
 
+    @Synchronized
     fun search(query: String): List<GalleryItem> =
         _items.filter { it.displayName.contains(query, ignoreCase = true) }
 
+    @Synchronized
     fun sortByDate(ascending: Boolean = false): List<GalleryItem> =
         if (ascending) _items.sortedBy { it.importedAtMillis }
         else _items.sortedByDescending { it.importedAtMillis }

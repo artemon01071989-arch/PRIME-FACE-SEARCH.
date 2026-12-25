@@ -13,20 +13,10 @@ import java.io.File
 import kotlin.math.sqrt
 
 data class LocalFaceMatch(
-    val index: Int,
-    val x: Float,
-    val y: Float,
-    val width: Float,
-    val height: Float,
-    val confidence: Float,
-    val embedding: FloatArray
+    val index: Int, val x: Float, val y: Float, val width: Float,
+    val height: Float, val confidence: Float, val embedding: FloatArray
 )
-
-data class LocalFaceAnalysis(
-    val imageWidth: Int,
-    val imageHeight: Int,
-    val faces: List<LocalFaceMatch>
-)
+data class LocalFaceAnalysis(val imageWidth: Int, val imageHeight: Int, val faces: List<LocalFaceMatch>)
 
 object LocalFaceAnalyzer {
     private var loadedYuNetPath: String? = null
@@ -36,44 +26,62 @@ object LocalFaceAnalyzer {
 
     @Synchronized
     fun analyze(context: Context, source: Bitmap): LocalFaceAnalysis {
-        check(OpenCVLoader.initLocal()) { "Не вдалося ініціалізувати OpenCV на цьому пристрої." }
+        val initialized = atOpenCvStage("ініціалізація нативної бібліотеки") { OpenCVLoader.initLocal() }
+        check(initialized) {
+            "OpenCV initLocal() повернув false: нативна бібліотека не завантажилась для ABI цього пристрою."
+        }
         val yuNetFile = FaceModelManager.yunetFile(context)
         val sFaceFile = FaceModelManager.sfaceFile(context)
-        check(yuNetFile.isFile && sFaceFile.isFile) { "Спочатку завантажте моделі YuNet і SFace." }
-        ensureModelsLoaded(yuNetFile, sFaceFile)
+        check(yuNetFile.isFile && yuNetFile.length() > 0L) {
+            "YuNet: файл моделі відсутній або порожній (${yuNetFile.absolutePath})."
+        }
+        check(sFaceFile.isFile && sFaceFile.length() > 0L) {
+            "SFace: файл моделі відсутній або порожній (${sFaceFile.absolutePath})."
+        }
+        atOpenCvStage("створення мереж YuNet та SFace") { ensureModelsLoaded(yuNetFile, sFaceFile) }
 
-        val maxDimension = 1600
-        val scale = minOf(1.0, maxDimension.toDouble() / maxOf(source.width, source.height))
-        val bitmap = if (scale < 1.0) {
-            Bitmap.createScaledBitmap(
-                source,
-                (source.width * scale).toInt().coerceAtLeast(1),
-                (source.height * scale).toInt().coerceAtLeast(1),
-                true
-            )
-        } else source
+        val scale = minOf(1.0, 1600.0 / maxOf(source.width, source.height))
+        val bitmap = if (scale < 1.0) Bitmap.createScaledBitmap(
+            source, (source.width * scale).toInt().coerceAtLeast(1),
+            (source.height * scale).toInt().coerceAtLeast(1), true
+        ) else source
 
         val rgba = Mat()
         val bgr = Mat()
         val facesMat = Mat()
         try {
-            Utils.bitmapToMat(bitmap, rgba)
-            Imgproc.cvtColor(rgba, bgr, Imgproc.COLOR_RGBA2BGR)
-            val activeDetector = checkNotNull(detector)
-            activeDetector.setInputSize(Size(bgr.cols().toDouble(), bgr.rows().toDouble()))
-            activeDetector.detect(bgr, facesMat)
+            atOpenCvStage("конвертація Bitmap у Mat") { Utils.bitmapToMat(bitmap, rgba) }
+            atOpenCvStage("конвертація RGBA у BGR") { Imgproc.cvtColor(rgba, bgr, Imgproc.COLOR_RGBA2BGR) }
+            check(!bgr.empty() && bgr.cols() > 0 && bgr.rows() > 0) {
+                "OpenCV отримав порожнє зображення після конвертації."
+            }
+            val activeDetector = checkNotNull(detector) { "Об'єкт YuNet не створений." }
+            atOpenCvStage("налаштування вхідного розміру YuNet") {
+                activeDetector.setInputSize(Size(bgr.cols().toDouble(), bgr.rows().toDouble()))
+            }
+            atOpenCvStage("детекція облич YuNet") { activeDetector.detect(bgr, facesMat) }
 
             val results = ArrayList<LocalFaceMatch>(facesMat.rows())
-            val activeRecognizer = checkNotNull(recognizer)
+            val activeRecognizer = checkNotNull(recognizer) { "Об'єкт SFace не створений." }
             for (index in 0 until facesMat.rows()) {
                 val faceBox = facesMat.row(index)
                 val aligned = Mat()
                 val feature = Mat()
                 try {
-                    activeRecognizer.alignCrop(bgr, faceBox, aligned)
-                    activeRecognizer.feature(aligned, feature)
+                    atOpenCvStage("вирівнювання обличчя SFace №${index + 1}") {
+                        activeRecognizer.alignCrop(bgr, faceBox, aligned)
+                    }
+                    check(!aligned.empty()) { "SFace повернув порожнє вирівняне зображення." }
+                    atOpenCvStage("обчислення вектора SFace №${index + 1}") {
+                        activeRecognizer.feature(aligned, feature)
+                    }
+                    check(!feature.empty() && feature.cols() * feature.rows() > 0) {
+                        "SFace повернув порожній вектор ознак."
+                    }
                     val embedding = FloatArray(feature.cols() * feature.rows())
-                    val copied = feature.get(0, 0, embedding)
+                    val copied = atOpenCvStage("читання вектора SFace №${index + 1}") {
+                        feature.get(0, 0, embedding)
+                    }
                     check(copied > 0 && embedding.isNotEmpty()) { "Не вдалося отримати вектор ознак обличчя." }
                     results += LocalFaceMatch(
                         index = index + 1,
@@ -100,7 +108,9 @@ object LocalFaceAnalyzer {
     }
 
     fun cosineSimilarity(first: FloatArray, second: FloatArray): Double {
-        require(first.isNotEmpty() && first.size == second.size) { "Вектори мають бути однакової ненульової довжини." }
+        require(first.isNotEmpty() && first.size == second.size) {
+            "Вектори мають бути однакової ненульової довжини."
+        }
         require(first.all { it.isFinite() } && second.all { it.isFinite() }) {
             "Вектори містять некоректні числові значення."
         }
@@ -117,20 +127,35 @@ object LocalFaceAnalyzer {
     }
 
     private fun ensureModelsLoaded(yuNetFile: File, sFaceFile: File) {
-        if (loadedYuNetPath == yuNetFile.absolutePath && loadedSFacePath == sFaceFile.absolutePath &&
-            detector != null && recognizer != null
+        if (loadedYuNetPath == yuNetFile.absolutePath &&
+            loadedSFacePath == sFaceFile.absolutePath && detector != null && recognizer != null
         ) return
-
-        detector = FaceDetectorYN.create(
-            yuNetFile.absolutePath,
-            "",
-            Size(320.0, 320.0),
-            0.85f,
-            0.3f,
-            5000
-        )
-        recognizer = FaceRecognizerSF.create(sFaceFile.absolutePath, "")
+        val newDetector = FaceDetectorYN.create(yuNetFile.absolutePath, "", Size(320.0, 320.0), 0.85f, 0.3f, 5000)
+        val newRecognizer = try {
+            FaceRecognizerSF.create(sFaceFile.absolutePath, "")
+        } catch (error: Exception) {
+            newDetector.clear()
+            throw error
+        }
+        detector?.clear()
+        recognizer?.clear()
+        detector = newDetector
+        recognizer = newRecognizer
         loadedYuNetPath = yuNetFile.absolutePath
         loadedSFacePath = sFaceFile.absolutePath
+    }
+
+    private inline fun <T> atOpenCvStage(stage: String, operation: () -> T): T {
+        try {
+            return operation()
+        } catch (error: Exception) {
+            throw IllegalStateException(
+                "Помилка OpenCV на етапі «$stage»: ${error.javaClass.simpleName}: ${error.message ?: "без тексту"}", error
+            )
+        } catch (error: LinkageError) {
+            throw IllegalStateException(
+                "Помилка нативного OpenCV на етапі «$stage»: ${error.javaClass.simpleName}: ${error.message ?: "без тексту"}", error
+            )
+        }
     }
 }

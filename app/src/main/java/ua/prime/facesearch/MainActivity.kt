@@ -550,7 +550,7 @@ private fun HomeSection() {
             Spacer(modifier = Modifier.height(8.dp))
             Text("Локальний пошук облич на основі YuNet та SFace. Усі дані обробляються на пристрої.", color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp)
             Spacer(modifier = Modifier.height(12.dp))
-            listOf("• Імпорт фотографій", "• Виявлення облич через YuNet", "• SFace embeddings", "• Порівняння облич", "• Пошук у 14 відкритих джерелах", "• Deep Web index (Common Crawl, Wayback...)", "• AES-256-GCM шифрування", "• 8 тем оформлення", "• Центр діагностики").forEach {
+            listOf("• Імпорт фотографій", "• Виявлення облич через YuNet", "• SFace embeddings", "• Порівняння облич", "• Пошук у ${SearchAggregator.sources.size} відкритих джерелах", "• Deep Web index (Common Crawl, Wayback...)", "• AES-256-GCM шифрування", "• 8 тем оформлення", "• Центр діагностики").forEach {
                 Text(it, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f), fontSize = 12.sp, modifier = Modifier.padding(vertical = 2.dp))
             }
         }
@@ -639,7 +639,7 @@ private fun SearchSection(
                     Text("Реальних результатів не отримано. Перевірте статуси джерел вище або повторіть пошук пізніше.",
                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f), fontSize = 12.sp)
                 }
-                r.items.take(20).forEach { item ->
+                r.items.forEach { item ->
                     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.background), shape = RoundedCornerShape(6.dp), modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp).clickable {
                             runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(item.url))) }
                         }) {
@@ -705,7 +705,7 @@ private fun UnifiedResultsSection(
                 if (pageItems.isNotEmpty()) {
                     Spacer(modifier = Modifier.height(8.dp))
                     Text("Вебсторінки:", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp, fontWeight = FontWeight.Medium)
-                    pageItems.take(20).forEach { item ->
+                    pageItems.forEach { item ->
                         Text("• ${item.title} (${item.source})", color = MaterialTheme.colorScheme.primary, fontSize = 11.sp,
                             maxLines = 2, overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.fillMaxWidth().clickable {
@@ -720,7 +720,7 @@ private fun UnifiedResultsSection(
                     Spacer(modifier = Modifier.height(4.dp))
                     // Photo items
                     Text("Фото:", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp, fontWeight = FontWeight.Medium)
-                    page.photos.take(10).forEach { item ->
+                    page.photos.forEach { item ->
                         Spacer(modifier = Modifier.height(2.dp))
                         Text("• ${item.title} (${item.source})", color = MaterialTheme.colorScheme.onSurface, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text("  ${item.url}", color = MaterialTheme.colorScheme.primary, fontSize = 9.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -728,7 +728,7 @@ private fun UnifiedResultsSection(
                     }
                     // Video items
                     Text("Відео:", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp, fontWeight = FontWeight.Medium)
-                    page.videos.take(5).forEach { item ->
+                    page.videos.forEach { item ->
                         Spacer(modifier = Modifier.height(2.dp))
                         Text("• ${item.title} (${item.source})", color = MaterialTheme.colorScheme.onSurface, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text("  ${item.url}", color = MaterialTheme.colorScheme.primary, fontSize = 9.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,

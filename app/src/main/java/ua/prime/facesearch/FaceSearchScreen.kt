@@ -60,7 +60,7 @@ fun FaceSearchScreen() {
     val library = remember { PhotoLibrary() }
 
     var modelsReady by remember { mutableStateOf(FaceModelManager.status(context).ready) }
-    var modelMessage by remember { mutableStateOf("Перевірка та підготовка моделей YuNet / SFace…") }
+    var modelMessage by remember { mutableStateOf("Перевірка моделей YuNet + SFace… Потрібно близько 11 МБ.") }
     var preparingModels by remember { mutableStateOf(true) }
 
     var queryUri by remember { mutableStateOf<Uri?>(null) }
@@ -255,6 +255,11 @@ fun FaceSearchScreen() {
             error = "Спочатку виберіть еталонне фото."
             return
         }
+        if (library.indexedPhotos().isEmpty()) {
+            status = "Спочатку збережіть хоча б одне обличчя у локальній базі."
+            error = status
+            return
+        }
         if (!modelsReady) {
             error = "Моделі YuNet / SFace ще не готові. Перевірте розділ «Моделі»."
             return
@@ -270,9 +275,9 @@ fun FaceSearchScreen() {
                 }
                 queryAnalysis = analysis
                 if (analysis.faces.isEmpty()) {
-                    status = "YuNet не виявив обличчя на еталонному фото. Спробуйте чіткіше фото з видимим обличчям."
+                    status = "YuNet не виявив обличчя. Спробуйте краще освітлення, крупніше обличчя та фото без сильного профілю."
                 } else if (library.indexedPhotos().isEmpty()) {
-                    status = "Обличчя виявлено (${analysis.faces.size}), але локальний індекс порожній. Спочатку додайте фото для пошуку."
+                    status = "Спочатку збережіть хоча б одне обличчя у локальній базі. Зараз у vault немає записів."
                 } else {
                     val found = withContext(Dispatchers.Default) {
                         FaceSearchEngine.searchAll(
@@ -335,7 +340,9 @@ fun FaceSearchScreen() {
             Spacer(Modifier.height(6.dp))
             Text("Аналіз виконується на пристрої через OpenCV YuNet + SFace. Фото не надсилаються на сервер.", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp)
             Spacer(Modifier.height(10.dp))
-            Text(if (preparingModels) "Підготовка моделей…" else modelMessage, color = if (modelsReady) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error, fontSize = 12.sp)
+            Text(if (preparingModels) "Підготовка моделей YuNet + SFace…" else modelMessage, color = if (modelsReady) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error, fontSize = 12.sp)
+            Text("Статус моделей: " + if (modelsReady) "готові." else "потрібно близько 11 МБ." , color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f), fontSize = 11.sp)
+            Text(status, color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp)
             if (!modelsReady && !preparingModels) {
                 Button(onClick = {
                     scope.launch {
@@ -427,7 +434,6 @@ fun FaceSearchScreen() {
             }
 
             Spacer(Modifier.height(10.dp))
-            Text(status, color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp)
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 12.sp) }
 
             if (hits.isNotEmpty()) {

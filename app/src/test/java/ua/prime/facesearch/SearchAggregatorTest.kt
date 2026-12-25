@@ -60,9 +60,9 @@ class SearchAggregatorTest {
 
     @Test
     fun sourcesListContainsOnlyImplementedParsers() {
-        assertEquals(2, SearchAggregator.sources.size)
+        assertEquals(4, SearchAggregator.sources.size)
         assertEquals(
-            setOf("DuckDuckGo", "Bing"),
+            setOf("DuckDuckGo", "Bing", "Bing Images", "Bing Videos"),
             SearchAggregator.sources.map { it.name }.toSet()
         )
     }

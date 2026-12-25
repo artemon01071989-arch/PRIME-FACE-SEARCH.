@@ -401,53 +401,6 @@ private fun SearchSection(
     result: AggregatedSearchResult?, error: String?, onSearch: () -> Unit,
     onOpen: (String) -> Unit
 ) {
-    var selectedPhoto by remember { mutableStateOf<SearchResultItem?>(null) }
-
-    selectedPhoto?.let { photo ->
-        androidx.compose.ui.window.Dialog(onDismissRequest = { selectedPhoto = null }) {
-            Card(
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.padding(14.dp)) {
-                    Text(
-                        photo.title,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 3,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Spacer(modifier = Modifier.height(10.dp))
-                    AsyncImage(
-                        model = photo.url,
-                        contentDescription = photo.title,
-                        contentScale = androidx.compose.ui.layout.ContentScale.Fit,
-                        modifier = Modifier.fillMaxWidth().height(360.dp)
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text(photo.source, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f), fontSize = 11.sp)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = { selectedPhoto = null }, modifier = Modifier.weight(1f)) {
-                            Text("ЗАКРИТИ")
-                        }
-                        Button(
-                            onClick = {
-                                val sourceUrl = photo.snippet?.takeIf {
-                                    it.startsWith("https://", true) || it.startsWith("http://", true)
-                                } ?: photo.url
-                                selectedPhoto = null
-                                onOpen(sourceUrl)
-                            },
-                            modifier = Modifier.weight(1f)
-                        ) { Text("ДЖЕРЕЛО") }
-                    }
-                }
-            }
-        }
-    }
-
     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(16.dp)) {
             Text("ЄДИНИЙ ПОШУК", color = MaterialTheme.colorScheme.primary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
@@ -539,6 +492,54 @@ private fun UnifiedResultsSection(
     onShowMore: () -> Unit,
     onOpen: (String) -> Unit
 ) {
+    var selectedPhoto by remember { mutableStateOf<SearchResultItem?>(null) }
+
+    selectedPhoto?.let { photo ->
+        androidx.compose.ui.window.Dialog(onDismissRequest = { selectedPhoto = null }) {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(14.dp)) {
+                    Text(
+                        photo.title,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    AsyncImage(
+                        model = photo.url,
+                        contentDescription = photo.title,
+                        contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+                        modifier = Modifier.fillMaxWidth().height(360.dp)
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(photo.source, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f), fontSize = 11.sp)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = { selectedPhoto = null }, modifier = Modifier.weight(1f)) {
+                            Text("ЗАКРИТИ")
+                        }
+                        Button(
+                            onClick = {
+                                val sourceUrl = photo.snippet?.takeIf {
+                                    it.startsWith("https://", true) || it.startsWith("http://", true)
+                                } ?: photo.url
+                                selectedPhoto = null
+                                onOpen(sourceUrl)
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) { Text("ДЖЕРЕЛО") }
+                    }
+                }
+            }
+        }
+    }
+
+
     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(16.dp)) {
             Text("РЕЗУЛЬТАТИ ПОШУКУ", color = MaterialTheme.colorScheme.primary, fontSize = 16.sp, fontWeight = FontWeight.Bold)

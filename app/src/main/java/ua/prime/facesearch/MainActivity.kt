@@ -739,7 +739,7 @@ private fun UnifiedResultsSection(
                         Spacer(modifier = Modifier.height(8.dp))
                         Button(onClick = onShowMore, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary)) {
-                            Text("ПОКАЗАТИ ЩЕ")
+                            Text("ПОКАЗАТИ ДАЛІ  ·  +20 ФОТО / +10 ВІДЕО")
                         }
                     } else {
                         Text("Більше результатів немає.", color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f), fontSize = 11.sp)

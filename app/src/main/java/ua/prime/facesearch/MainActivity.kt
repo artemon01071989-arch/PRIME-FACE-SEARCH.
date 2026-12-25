@@ -585,24 +585,52 @@ private fun SearchSection(
                 Spacer(modifier = Modifier.height(12.dp))
                 Text("Знайдено: ${r.totalFound} (дублікатів видалено: ${r.duplicatesRemoved})", color = MaterialTheme.colorScheme.primary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                 Spacer(modifier = Modifier.height(8.dp))
-                Text("Статуси джерел:", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp, fontWeight = FontWeight.Medium)
-                r.sourceStatuses.forEach { s ->
-                    val statusText = when (s.status) {
+                val completedSources = r.sourceStatuses.count { it.status == SourceStatus.COMPLETED }
+                val unavailableSources = r.sourceStatuses.count { it.status == SourceStatus.UNAVAILABLE }
+                val failedSources = r.sourceStatuses.count { it.status == SourceStatus.ERROR }
+                Text(
+                    "Джерела: $completedSources працюють · $unavailableSources тимчасово недоступні · $failedSources технічних помилок",
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium
+                )
+                Text(
+                    "Недоступні сайти можна відкрити вручну: натисніть на їхній рядок.",
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f),
+                    fontSize = 11.sp
+                )
+                r.sourceStatuses.forEach { sourceStatus ->
+                    val statusText = when (sourceStatus.status) {
                         SourceStatus.PENDING -> "⏳ очікування"
                         SourceStatus.SEARCHING -> "🔄 пошук…"
-                        SourceStatus.COMPLETED -> "✅ завершено (${s.resultCount})"
-                        SourceStatus.ERROR -> "❌ помилка"
+                        SourceStatus.COMPLETED -> "✅ завершено (${sourceStatus.resultCount})"
+                        SourceStatus.ERROR -> "❌ технічна помилка"
                         SourceStatus.UNAVAILABLE -> "⚠️ недоступне"
                     }
-                    val color = when (s.status) {
+                    val color = when (sourceStatus.status) {
                         SourceStatus.COMPLETED -> StatusGreen
                         SourceStatus.ERROR -> StatusRed
                         SourceStatus.UNAVAILABLE -> StatusYellow
                         else -> MaterialTheme.colorScheme.onSurface
                     }
-                    Text("${s.sourceName}: $statusText", color = color, fontSize = 11.sp, modifier = Modifier.padding(vertical = 1.dp))
-                    s.errorMessage?.let { detail ->
-                        Text("  $detail", color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f), fontSize = 10.sp)
+                    val source = SearchAggregator.sources.firstOrNull { it.name == sourceStatus.sourceName }
+                    val canOpenManually = source != null && sourceStatus.status != SourceStatus.COMPLETED
+                    Text(
+                        "${sourceStatus.sourceName}: $statusText" + if (canOpenManually) "  ↗ ВІДКРИТИ" else "",
+                        color = color,
+                        fontSize = 11.sp,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(enabled = canOpenManually) {
+                                val targetUrl = SearchAggregator.buildUrl(source!!, query)
+                                runCatching {
+                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(targetUrl)))
+                                }
+                            }
+                            .padding(vertical = 3.dp)
+                    )
+                    sourceStatus.errorMessage?.let { detail ->
+                        Text("  $detail", color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f), fontSize = 10.sp)
                     }
                 }
                 Spacer(modifier = Modifier.height(8.dp))

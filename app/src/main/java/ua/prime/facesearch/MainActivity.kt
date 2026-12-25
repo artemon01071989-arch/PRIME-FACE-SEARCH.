@@ -187,47 +187,63 @@ private fun PrimeFaceSearchApp() {
         Text("Локальний пошук облич · ${selectedTheme.displayName}", color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f), fontSize = 12.sp, modifier = Modifier.padding(bottom = 16.dp))
 
         val sections = listOf(
-            "home" to "🏠 ГОЛОВНА",
-            "face" to "👤 ОБЛИЧЧЯ",
-            "search" to "🔍 ВЕБПОШУК",
-            "models" to "🤖 МОДЕЛІ",
-            "results" to "📊 РЕЗУЛЬТАТИ",
-            "gallery" to "📁 МАТЕРІАЛИ",
-            "diagnostics" to "🔧 ДІАГНОСТИКА",
-            "history" to "📜 ІСТОРІЯ",
-            "settings" to "⚙️ НАЛАШТУВАННЯ"
+            Triple("home", "⌂", "ГОЛОВНА"),
+            Triple("face", "◉", "ОБЛИЧЧЯ"),
+            Triple("search", "⌕", "ПОШУК"),
+            Triple("models", "✦", "МОДЕЛІ"),
+            Triple("results", "▤", "ЗНАЙДЕНЕ"),
+            Triple("gallery", "▣", "МОЇ ФАЙЛИ"),
+            Triple("diagnostics", "⌁", "ДІАГНОСТИКА"),
+            Triple("history", "◷", "ІСТОРІЯ"),
+            Triple("settings", "⚙", "НАЛАШТУВАННЯ")
         )
 
-        // Three balanced rows keep every destination readable on narrow phones.
+        // Large, equal-sized touch targets designed for a narrow phone display.
         sections.chunked(3).forEach { rowSections ->
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                rowSections.forEach { (key, label) ->
+                rowSections.forEach { (key, icon, label) ->
+                    val selected = selectedSection == key
                     Button(
                         onClick = { selectedSection = key },
-                        modifier = Modifier.weight(1f).height(52.dp),
-                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 2.dp, vertical = 4.dp),
+                        modifier = Modifier.weight(1f).height(82.dp),
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 3.dp, vertical = 6.dp),
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = if (selectedSection == key) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
-                            contentColor = if (selectedSection == key) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+                            containerColor = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
+                            contentColor = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
                         ),
-                        shape = RoundedCornerShape(8.dp)
+                        border = androidx.compose.foundation.BorderStroke(
+                            if (selected) 2.dp else 1.dp,
+                            if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)
+                        ),
+                        elevation = ButtonDefaults.buttonElevation(
+                            defaultElevation = if (selected) 4.dp else 1.dp,
+                            pressedElevation = 1.dp
+                        ),
+                        shape = RoundedCornerShape(14.dp)
                     ) {
-                        Text(
-                            label,
-                            fontSize = 9.sp,
-                            lineHeight = 11.sp,
-                            fontWeight = FontWeight.Medium,
-                            maxLines = 2,
-                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center
+                        ) {
+                            Text(icon, fontSize = 25.sp, lineHeight = 28.sp, fontWeight = FontWeight.Bold)
+                            Spacer(modifier = Modifier.height(3.dp))
+                            Text(
+                                label,
+                                fontSize = 10.sp,
+                                lineHeight = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 2,
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
                 }
             }
-            Spacer(modifier = Modifier.height(5.dp))
+            Spacer(modifier = Modifier.height(8.dp))
         }
 
         Spacer(modifier = Modifier.height(16.dp))
@@ -495,45 +511,79 @@ private fun UnifiedResultsSection(
     var selectedPhoto by remember { mutableStateOf<SearchResultItem?>(null) }
 
     selectedPhoto?.let { photo ->
+        var photoLoadFailed by remember(photo.url) { mutableStateOf(false) }
         androidx.compose.ui.window.Dialog(onDismissRequest = { selectedPhoto = null }) {
             Card(
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(18.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Column(modifier = Modifier.padding(14.dp)) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
                     Text(
                         photo.title,
                         color = MaterialTheme.colorScheme.onSurface,
-                        fontSize = 14.sp,
+                        fontSize = 15.sp,
                         fontWeight = FontWeight.Bold,
                         maxLines = 3,
                         overflow = TextOverflow.Ellipsis
                     )
                     Spacer(modifier = Modifier.height(10.dp))
-                    AsyncImage(
-                        model = photo.url,
-                        contentDescription = photo.title,
-                        contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+                    Box(
                         modifier = Modifier.fillMaxWidth().height(360.dp)
-                    )
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(MaterialTheme.colorScheme.background),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        AsyncImage(
+                            model = photo.url,
+                            contentDescription = photo.title,
+                            contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+                            onError = { photoLoadFailed = true },
+                            modifier = Modifier.fillMaxSize()
+                        )
+                        if (photoLoadFailed) {
+                            Text(
+                                "Сервер не дозволив показати фото всередині програми. Відкрийте оригінал.",
+                                color = MaterialTheme.colorScheme.onSurface,
+                                fontSize = 12.sp,
+                                modifier = Modifier.padding(16.dp),
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                            )
+                        }
+                    }
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(photo.source, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f), fontSize = 11.sp)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = { selectedPhoto = null }, modifier = Modifier.weight(1f)) {
-                            Text("ЗАКРИТИ")
-                        }
-                        Button(
-                            onClick = {
-                                val sourceUrl = photo.snippet?.takeIf {
-                                    it.startsWith("https://", true) || it.startsWith("http://", true)
-                                } ?: photo.url
-                                selectedPhoto = null
-                                onOpen(sourceUrl)
-                            },
-                            modifier = Modifier.weight(1f)
-                        ) { Text("ДЖЕРЕЛО") }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Button(
+                        onClick = { onOpen(photo.url) },
+                        modifier = Modifier.fillMaxWidth().height(50.dp)
+                    ) { Text("ВІДКРИТИ ОРИГІНАЛ ФОТО") }
+                    val pageUrl = photo.snippet?.takeIf {
+                        it.startsWith("https://", true) || it.startsWith("http://", true)
                     }
+                    if (pageUrl != null) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Button(
+                            onClick = { onOpen(pageUrl) },
+                            modifier = Modifier.fillMaxWidth().height(46.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                                contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        ) { Text("ВІДКРИТИ СТОРІНКУ ДЖЕРЕЛА") }
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Button(
+                        onClick = { selectedPhoto = null },
+                        modifier = Modifier.fillMaxWidth().height(46.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                            contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    ) { Text("ЗАКРИТИ ПЕРЕГЛЯД") }
                 }
             }
         }

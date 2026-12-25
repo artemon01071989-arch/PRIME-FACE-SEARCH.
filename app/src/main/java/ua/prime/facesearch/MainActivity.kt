@@ -515,8 +515,8 @@ private fun PrimeFaceSearchApp(
                                     resultUrls = unique.map { it.url }
                                 ))
                                 historyEntries = searchHistory.entries
-                                // Take the user straight to the visual results gallery after search completes.
-                                selectedSection = "results"
+                                // Keep live source statuses and failure reasons visible after search.
+                                // The Results tab remains available for the photo/video gallery.
                             } catch (e: Exception) {
                                 searchError = e.message ?: "Помилка пошуку."
                             } finally {

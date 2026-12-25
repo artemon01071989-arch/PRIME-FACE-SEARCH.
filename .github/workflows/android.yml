@@ -1,3 +1,4 @@
+# CI validates app source, unit tests, and the debug APK on the repair branch.
 name: Android APK
 
 on:

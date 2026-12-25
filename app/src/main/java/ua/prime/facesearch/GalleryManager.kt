@@ -64,13 +64,14 @@ class GalleryManager(private val context: Context) {
                 .take(120)
                 .ifBlank { if (type == GalleryItemType.VIDEO) "video.mp4" else "photo.jpg" }
             val destFile = File(storageDir, "${System.currentTimeMillis()}_${System.nanoTime()}_$safeName")
+            val tempFile = File.createTempFile("gallery_import_", ".part", storageDir)
+            temporaryFile = tempFile
             val input = context.contentResolver.openInputStream(uri) ?: return null
-            temporaryFile = File.createTempFile("gallery_import_", ".part", storageDir)
             input.use { source ->
-                temporaryFile.outputStream().use { output -> source.copyTo(output) }
+                tempFile.outputStream().use { output -> source.copyTo(output) }
             }
-            check(temporaryFile.length() > 0L) { "Вибраний файл порожній." }
-            check(temporaryFile.renameTo(destFile)) { "Не вдалося зберегти файл у сховищі програми." }
+            check(tempFile.length() > 0L) { "Вибраний файл порожній." }
+            check(tempFile.renameTo(destFile)) { "Не вдалося зберегти файл у сховищі програми." }
             temporaryFile = null
             val item = GalleryItem(
                 id = destFile.name,

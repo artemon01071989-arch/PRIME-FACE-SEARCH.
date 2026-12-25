@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -219,31 +220,26 @@ private fun PrimeFaceSearchApp(
             "settings" to "⚙️ НАЛАШТУВАННЯ"
         )
 
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            sections.take(4).forEach { (key, label) ->
-                Button(
-                    onClick = { selectedSection = key },
-                    modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = if (selectedSection == key) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
-                        contentColor = if (selectedSection == key) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
-                    ),
-                    shape = RoundedCornerShape(6.dp)
-                ) { Text(label, fontSize = 9.sp, fontWeight = FontWeight.Medium, maxLines = 1) }
-            }
-        }
-        Spacer(modifier = Modifier.height(4.dp))
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            sections.drop(4).forEach { (key, label) ->
-                Button(
-                    onClick = { selectedSection = key },
-                    modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = if (selectedSection == key) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
-                        contentColor = if (selectedSection == key) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
-                    ),
-                    shape = RoundedCornerShape(6.dp)
-                ) { Text(label, fontSize = 9.sp, fontWeight = FontWeight.Medium, maxLines = 1) }
+        // Large, touch-friendly navigation: two columns, four rows.
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            sections.chunked(2).forEach { rowSections ->
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    rowSections.forEach { (key, label) ->
+                        Button(
+                            onClick = { selectedSection = key },
+                            modifier = Modifier.weight(1f).heightIn(min = 56.dp),
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 12.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = if (selectedSection == key) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
+                                contentColor = if (selectedSection == key) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+                            ),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Text(label, fontSize = 12.sp, lineHeight = 15.sp, fontWeight = FontWeight.SemiBold,
+                                maxLines = 2, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                        }
+                    }
+                }
             }
         }
 
@@ -478,16 +474,16 @@ private fun FaceAnalysisSection(
             Spacer(Modifier.height(10.dp))
             Text("YuNet: ${if (modelStatus.yunetReady) "ГОТОВА" else "НЕ ВСТАНОВЛЕНА"}  ·  SFace: ${if (modelStatus.sfaceReady) "ГОТОВА" else "НЕ ВСТАНОВЛЕНА"}", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp)
             if (!modelStatus.ready) {
-                Button(onClick = onInstallModels, enabled = !isInstalling, modifier = Modifier.fillMaxWidth()) {
+                Button(onClick = onInstallModels, enabled = !isInstalling, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
                     Text(if (isInstalling) "ВСТАНОВЛЕННЯ МОДЕЛЕЙ…" else "ВСТАНОВИТИ МОДЕЛІ")
                 }
                 if (isInstalling) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
             }
             Spacer(Modifier.height(12.dp))
             Text("ФОТО ДЛЯ АНАЛІЗУ", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-            Button(onClick = onPickPrimary, modifier = Modifier.fillMaxWidth()) { Text(if (primaryUri == null) "ОБРАТИ ПЕРШЕ ФОТО" else "ЗАМІНИТИ ПЕРШЕ ФОТО") }
+            Button(onClick = onPickPrimary, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text(if (primaryUri == null) "ОБРАТИ ПЕРШЕ ФОТО" else "ЗАМІНИТИ ПЕРШЕ ФОТО") }
             primaryUri?.let { AsyncImage(model = it, contentDescription = "Перше вибране фото", modifier = Modifier.fillMaxWidth().height(180.dp)) }
-            Button(onClick = onAnalyze, enabled = primaryUri != null && modelStatus.ready && !isAnalyzing, modifier = Modifier.fillMaxWidth()) {
+            Button(onClick = onAnalyze, enabled = primaryUri != null && modelStatus.ready && !isAnalyzing, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
                 Text(if (isAnalyzing) "АНАЛІЗУЮ…" else "ЗНАЙТИ ОБЛИЧЧЯ (YuNet + SFace)")
             }
             primaryAnalysis?.let { result ->
@@ -496,9 +492,9 @@ private fun FaceAnalysisSection(
             }
             Spacer(Modifier.height(12.dp))
             Text("ПОРІВНЯТИ ДВА ФОТО", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-            Button(onClick = onPickSecondary, modifier = Modifier.fillMaxWidth()) { Text(if (secondaryUri == null) "ОБРАТИ ДРУГЕ ФОТО" else "ЗАМІНИТИ ДРУГЕ ФОТО") }
+            Button(onClick = onPickSecondary, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text(if (secondaryUri == null) "ОБРАТИ ДРУГЕ ФОТО" else "ЗАМІНИТИ ДРУГЕ ФОТО") }
             secondaryUri?.let { AsyncImage(model = it, contentDescription = "Друге вибране фото", modifier = Modifier.fillMaxWidth().height(180.dp)) }
-            Button(onClick = onCompare, enabled = primaryUri != null && secondaryUri != null && modelStatus.ready && !isComparing, modifier = Modifier.fillMaxWidth()) {
+            Button(onClick = onCompare, enabled = primaryUri != null && secondaryUri != null && modelStatus.ready && !isComparing, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
                 Text(if (isComparing) "ПОРІВНЮЮ…" else "ПОРІВНЯТИ СХОЖІСТЬ")
             }
             secondaryAnalysis?.let { Text("На другому фото знайдено облич: ${it.faces.size}", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp) }
@@ -541,7 +537,7 @@ private fun SearchSection(
                 modifier = Modifier.fillMaxWidth(), singleLine = true
             )
             Spacer(modifier = Modifier.height(8.dp))
-            Button(onClick = onSearch, modifier = Modifier.fillMaxWidth(), enabled = query.isNotBlank() && !isSearching,
+            Button(onClick = onSearch, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp), enabled = query.isNotBlank() && !isSearching,
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary)) {
                 Text(if (isSearching) "ШУКАЮ…" else "РОЗПОЧАТИ ПОШУК")
             }
@@ -610,7 +606,7 @@ private fun ModelsSection(
                 Spacer(modifier = Modifier.height(4.dp))
                 LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
             } else {
-                Button(onClick = onInstall, modifier = Modifier.fillMaxWidth(), enabled = !modelStatus.ready,
+                Button(onClick = onInstall, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp), enabled = !modelStatus.ready,
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary)) {
                     Text(if (modelStatus.ready) "МОДЕЛІ ВСТАНОВЛЕНІ" else "ВСТАНОВИТИ МОДЕЛІ")
                 }
@@ -675,7 +671,7 @@ private fun UnifiedResultsSection(
                     val p = paginator
                     if (p?.hasMore() == true) {
                         Spacer(modifier = Modifier.height(8.dp))
-                        Button(onClick = onShowMore, modifier = Modifier.fillMaxWidth(),
+                        Button(onClick = onShowMore, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary)) {
                             Text("ПОКАЗАТИ ЩЕ")
                         }
@@ -715,7 +711,7 @@ private fun GallerySection(
         Column(modifier = Modifier.padding(16.dp)) {
             Text("МОЇ МАТЕРІАЛИ", color = MaterialTheme.colorScheme.primary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
             Spacer(modifier = Modifier.height(8.dp))
-            Button(onClick = onImport, modifier = Modifier.fillMaxWidth(),
+            Button(onClick = onImport, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary)) {
                 Text("ІМПОРТУВАТИ ФОТО/ВІДЕО")
             }
@@ -749,7 +745,7 @@ private fun DiagnosticsSectionFull(
         Column(modifier = Modifier.padding(16.dp)) {
             Text("ДІАГНОСТИКА", color = MaterialTheme.colorScheme.primary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
             Spacer(modifier = Modifier.height(8.dp))
-            Button(onClick = onRunDiagnostics, modifier = Modifier.fillMaxWidth(),
+            Button(onClick = onRunDiagnostics, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary)) {
                 Text("ПОВНА ДІАГНОСТИКА")
             }
@@ -778,7 +774,7 @@ private fun DiagnosticsSectionFull(
                 }
             }
             Spacer(modifier = Modifier.height(12.dp))
-            Button(onClick = onExport, modifier = Modifier.fillMaxWidth(), enabled = device != null && app != null && !isExporting,
+            Button(onClick = onExport, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp), enabled = device != null && app != null && !isExporting,
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary, contentColor = MaterialTheme.colorScheme.onPrimary)) {
                 Text(if (isExporting) "ЕКСПОРТУЮ…" else "НАДІСЛАТИ ДІАГНОСТИКУ В CHATGPT")
             }

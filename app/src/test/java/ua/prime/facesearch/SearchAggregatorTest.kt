@@ -115,11 +115,14 @@ class SearchAggregatorTest {
     }
 
     @Test
-    fun sourcesListContainsOnlyImplementedParsers() {
-        assertEquals(4, SearchAggregator.sources.size)
-        assertEquals(
-            setOf("DuckDuckGo", "Bing", "Bing Images", "Bing Videos"),
-            SearchAggregator.sources.map { it.name }.toSet()
-        )
+    fun sourcesListRestoresBroadSearchCoverage() {
+        assertTrue("Expected at least 14 independent search sources", SearchAggregator.sources.size >= 14)
+        val names = SearchAggregator.sources.map { it.name }.toSet()
+        assertTrue(names.contains("Google Web"))
+        assertTrue(names.contains("Bing Web"))
+        assertTrue(names.contains("DuckDuckGo HTML"))
+        assertTrue(names.contains("Openverse Images"))
+        assertTrue(names.contains("Wikimedia Commons"))
+        assertTrue(names.contains("YouTube"))
     }
 }

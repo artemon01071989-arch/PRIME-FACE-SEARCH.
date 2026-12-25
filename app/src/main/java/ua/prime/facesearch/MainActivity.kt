@@ -102,6 +102,7 @@ private fun PrimeFaceSearchApp(
     // Photo/face state
     var photoUri by remember { mutableStateOf<Uri?>(null) }
     var photoBitmap by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
+    var isLoadingPhoto by remember { mutableStateOf(false) }
     var analysis by remember { mutableStateOf<LocalFaceAnalysis?>(null) }
     var isAnalyzing by remember { mutableStateOf(false) }
     var photoError by remember { mutableStateOf<String?>(null) }
@@ -111,6 +112,7 @@ private fun PrimeFaceSearchApp(
     // Second photo for comparison
     var photo2Uri by remember { mutableStateOf<Uri?>(null) }
     var photo2Bitmap by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
+    var isLoadingPhoto2 by remember { mutableStateOf(false) }
     var analysis2 by remember { mutableStateOf<LocalFaceAnalysis?>(null) }
     var isAnalyzing2 by remember { mutableStateOf(false) }
     var photo2Error by remember { mutableStateOf<String?>(null) }
@@ -162,22 +164,54 @@ private fun PrimeFaceSearchApp(
         }
     }
 
+    // Decode selected media off the main thread so large/cloud-backed photos do not freeze
+    // the Compose screen. Keep the URI visible and show an explicit loading state meanwhile.
+    fun loadPrimaryPhoto(uri: Uri, failureMessage: String) {
+        photoUri = uri
+        photoBitmap = null
+        isLoadingPhoto = true
+        analysis = null
+        photoError = null
+        comparison = null
+        scope.launch {
+            try {
+                val decoded = withContext(Dispatchers.IO) { decodeSelectedBitmap(context, uri) }
+                photoBitmap = decoded
+            } catch (e: Exception) {
+                photoUri = null
+                photoBitmap = null
+                photoError = e.message?.takeIf { it.isNotBlank() } ?: failureMessage
+            } finally {
+                isLoadingPhoto = false
+            }
+        }
+    }
+
+    fun loadSecondaryPhoto(uri: Uri) {
+        photo2Uri = uri
+        photo2Bitmap = null
+        isLoadingPhoto2 = true
+        analysis2 = null
+        photo2Error = null
+        comparison = null
+        scope.launch {
+            try {
+                photo2Bitmap = withContext(Dispatchers.IO) { decodeSelectedBitmap(context, uri) }
+            } catch (e: Exception) {
+                photo2Uri = null
+                photo2Bitmap = null
+                photo2Error = e.message?.takeIf { it.isNotBlank() } ?: "Не вдалося відкрити друге фото."
+            } finally {
+                isLoadingPhoto2 = false
+            }
+        }
+    }
+
     // Photo picker
     val photoPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
     ) { uri: Uri? ->
-        if (uri != null) {
-            photoUri = uri
-            analysis = null
-            photoError = null
-            comparison = null
-            try { photoBitmap = decodeSelectedBitmap(context, uri) }
-            catch (e: Exception) {
-                photoUri = null
-                photoBitmap = null
-                photoError = e.message ?: "Помилка завантаження фото."
-            }
-        }
+        if (uri != null) loadPrimaryPhoto(uri, "Помилка завантаження фото.")
     }
 
     // Google Photos / Android cloud media picker. Google Photos can expose backed-up
@@ -185,18 +219,7 @@ private fun PrimeFaceSearchApp(
     val googlePhotosPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri: Uri? ->
-        if (uri != null) {
-            photoUri = uri
-            analysis = null
-            photoError = null
-            comparison = null
-            try { photoBitmap = decodeSelectedBitmap(context, uri) }
-            catch (e: Exception) {
-                photoUri = null
-                photoBitmap = null
-                photoError = e.message ?: "Не вдалося прочитати вибране фото. Спробуйте інший файл."
-            }
-        }
+        if (uri != null) loadPrimaryPhoto(uri, "Не вдалося прочитати вибране фото. Спробуйте інший файл.")
     }
 
     // Google Drive is exposed through Android's Storage Access Framework provider.
@@ -210,16 +233,7 @@ private fun PrimeFaceSearchApp(
                     uri, Intent.FLAG_GRANT_READ_URI_PERMISSION
                 )
             }
-            photoUri = uri
-            analysis = null
-            photoError = null
-            comparison = null
-            try { photoBitmap = decodeSelectedBitmap(context, uri) }
-            catch (e: Exception) {
-                photoUri = null
-                photoBitmap = null
-                photoError = e.message ?: "Не вдалося прочитати фото з Google Диска. Спробуйте інший файл."
-            }
+            loadPrimaryPhoto(uri, "Не вдалося прочитати фото з Google Диска. Спробуйте інший файл.")
         }
     }
 
@@ -227,18 +241,7 @@ private fun PrimeFaceSearchApp(
     val photoPicker2 = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
     ) { uri: Uri? ->
-        if (uri != null) {
-            photo2Uri = uri
-            analysis2 = null
-            photo2Error = null
-            comparison = null
-            try { photo2Bitmap = decodeSelectedBitmap(context, uri) }
-            catch (e: Exception) {
-                photo2Uri = null
-                photo2Bitmap = null
-                photo2Error = e.message ?: "Помилка завантаження другого фото."
-            }
-        }
+        if (uri != null) loadSecondaryPhoto(uri)
     }
 
     // Gallery import picker
@@ -307,6 +310,8 @@ private fun PrimeFaceSearchApp(
                 secondaryUri = photo2Uri,
                 primaryBitmap = photoBitmap,
                 secondaryBitmap = photo2Bitmap,
+                isLoadingPrimary = isLoadingPhoto,
+                isLoadingSecondary = isLoadingPhoto2,
                 primaryAnalysis = analysis,
                 secondaryAnalysis = analysis2,
                 comparisonText = comparisonText,
@@ -580,6 +585,8 @@ private fun FaceAnalysisSection(
     secondaryUri: Uri?,
     primaryBitmap: android.graphics.Bitmap?,
     secondaryBitmap: android.graphics.Bitmap?,
+    isLoadingPrimary: Boolean,
+    isLoadingSecondary: Boolean,
     primaryAnalysis: LocalFaceAnalysis?,
     secondaryAnalysis: LocalFaceAnalysis?,
     comparisonText: String?,
@@ -623,6 +630,10 @@ private fun FaceAnalysisSection(
                 "Фото: системний Photo Picker (Google Фото покаже хмарні матеріали, якщо доступний як провайдер). Диск: виберіть окремий файл у провайдері Google Drive. Це не повний перегляд хмарного акаунта.",
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f), fontSize = 11.sp
             )
+            if (isLoadingPrimary) {
+                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                Text("ЗАВАНТАЖУЮ ПЕРШЕ ФОТО…", color = MaterialTheme.colorScheme.primary, fontSize = 12.sp)
+            }
             if (primaryUri != null) {
                 if (primaryBitmap != null && !primaryBitmap.isRecycled) {
                     Image(
@@ -637,7 +648,7 @@ private fun FaceAnalysisSection(
             }
             Button(
                 onClick = onAnalyze,
-                enabled = primaryUri != null && !isAnalyzing && !isInstalling,
+                enabled = primaryUri != null && primaryBitmap != null && !isLoadingPrimary && !isAnalyzing && !isInstalling,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = MaterialTheme.colorScheme.primary,
@@ -646,6 +657,7 @@ private fun FaceAnalysisSection(
             ) {
                 Text(
                     when {
+                        isLoadingPrimary -> "ЗАВАНТАЖУЮ ФОТО…"
                         isAnalyzing -> "АНАЛІЗУЮ ФОТО…"
                         isInstalling -> "МОДЕЛІ ГОТУЮТЬСЯ — НАТИСНІТЬ ПІЗНІШЕ"
                         !modelStatus.ready -> "ПІДГОТУВАТИ МОДЕЛІ ТА ЗНАЙТИ ОБЛИЧЧЯ"
@@ -666,6 +678,10 @@ private fun FaceAnalysisSection(
             Spacer(Modifier.height(12.dp))
             Text("ПОРІВНЯТИ ДВА ФОТО", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
             Button(onClick = onPickSecondary, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text(if (secondaryUri == null) "ОБРАТИ ДРУГЕ ФОТО" else "ЗАМІНИТИ ДРУГЕ ФОТО") }
+            if (isLoadingSecondary) {
+                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                Text("ЗАВАНТАЖУЮ ДРУГЕ ФОТО…", color = MaterialTheme.colorScheme.primary, fontSize = 12.sp)
+            }
             if (secondaryUri != null) {
                 if (secondaryBitmap != null && !secondaryBitmap.isRecycled) {
                     Image(
@@ -678,9 +694,10 @@ private fun FaceAnalysisSection(
                     Text("Друге фото вибране, але не вдалося декодувати його для перегляду.", color = StatusRed, fontSize = 12.sp)
                 }
             }
-            Button(onClick = onCompare, enabled = primaryUri != null && secondaryUri != null && !isComparing && !isInstalling, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
+            Button(onClick = onCompare, enabled = primaryUri != null && secondaryUri != null && primaryBitmap != null && secondaryBitmap != null && !isLoadingPrimary && !isLoadingSecondary && !isComparing && !isInstalling, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
                 Text(
                     when {
+                        isLoadingPrimary || isLoadingSecondary -> "ЗАВАНТАЖЕННЯ ФОТО…"
                         isComparing -> "ПОРІВНЮЮ…"
                         !modelStatus.ready -> "ПІДГОТУВАТИ МОДЕЛІ ТА ПОРІВНЯТИ"
                         else -> "ПОРІВНЯТИ СХОЖІСТЬ"

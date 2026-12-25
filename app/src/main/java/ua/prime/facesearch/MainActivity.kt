@@ -319,6 +319,7 @@ private fun PrimeFaceSearchApp(
                 error = searchError,
                 onSearch = {
                     if (searchQuery.isNotBlank()) {
+                        val submittedQuery = searchQuery.trim()
                         isSearching = true
                         searchError = null
                         searchResults = null
@@ -327,7 +328,7 @@ private fun PrimeFaceSearchApp(
                         loadedPage = null
                         scope.launch {
                             try {
-                                val run = SearchAggregator.searchAll(searchQuery)
+                                val run = SearchAggregator.searchAll(submittedQuery)
                                 val unique = run.items
                                 val photos = unique.filter { it.type == SearchResultType.PHOTO }
                                 val videos = unique.filter { it.type == SearchResultType.VIDEO }
@@ -340,7 +341,7 @@ private fun PrimeFaceSearchApp(
                                 loadedPage = pag.loadNextPage()
                                 searchHistory.add(SearchHistoryEntry(
                                     id = System.currentTimeMillis().toString(),
-                                    query = searchQuery,
+                                    query = submittedQuery,
                                     searchType = "unified",
                                     sourcesUsed = run.statuses.filter { it.status == SourceStatus.COMPLETED }.map { it.sourceName },
                                     resultCount = unique.size,

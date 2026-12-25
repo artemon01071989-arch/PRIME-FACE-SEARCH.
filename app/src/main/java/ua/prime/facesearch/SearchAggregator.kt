@@ -123,8 +123,23 @@ object SearchAggregator {
     }
 
     internal fun extractResults(doc: org.jsoup.nodes.Document, source: SearchSource, query: String): List<SearchResultItem> {
+        if (source.type == SearchResultType.PHOTO) {
+            val imageResults = doc.select("a.iusc").mapNotNull { anchor ->
+                val metadata = anchor.attr("m")
+                val imageUrl = Regex("""\"murl\"\\s*:\\s*\"([^\"]+)\"""")
+                    .find(metadata)?.groupValues?.getOrNull(1)?.replace("\\\\/", "/")
+                val title = Regex("""\"t\"\\s*:\\s*\"([^\"]+)\"""")
+                    .find(metadata)?.groupValues?.getOrNull(1)?.takeIf { it.isNotBlank() }
+                    ?: anchor.text().trim()
+                val valid = runCatching { java.net.URI(imageUrl) }.getOrNull()
+                if (valid?.scheme !in setOf("http", "https") || valid?.host.isNullOrBlank()) null
+                else SearchResultItem(valid.toString(), title.ifBlank { "Зображення" }.take(240), source.name, SearchResultType.PHOTO)
+            }
+            if (imageResults.isNotEmpty()) return imageResults.distinctBy { it.url }.take(30)
+        }
+
         val anchors = linkedSetOf<org.jsoup.nodes.Element>()
-        doc.select("a.result__a, a[data-testid=result-title-a], a:has(h3), a:has(h2), a.heading-serpresult, .web-result a[href], .result a[href], a.ob").forEach { anchors.add(it) }
+        doc.select("a.result__a, a[data-testid=result-title-a], a:has(h3), a:has(h2), a.heading-serpresult, .web-result a[href], .result a[href], a.ob, a#video-title, a[href*='/watch?v=']").forEach { anchors.add(it) }
         if (anchors.isEmpty()) {
             doc.select("a[href]").forEach { a ->
                 if (a.text().trim().length >= 12) anchors.add(a)

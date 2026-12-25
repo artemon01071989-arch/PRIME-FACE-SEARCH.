@@ -126,9 +126,9 @@ object SearchAggregator {
         if (source.type == SearchResultType.PHOTO) {
             val imageResults = doc.select("a.iusc").mapNotNull { anchor ->
                 val metadata = anchor.attr("m")
-                val imageUrl = Regex("""\"murl\"\\s*:\\s*\"([^\"]+)\"""")
+                val imageUrl = Regex(""""murl"\s*:\s*"([^"]+)"""")
                     .find(metadata)?.groupValues?.getOrNull(1)?.replace("\\/", "/")
-                val title = Regex("""\"t\"\\s*:\\s*\"([^\"]+)\"""")
+                val title = Regex(""""t"\s*:\s*"([^"]+)"""")
                     .find(metadata)?.groupValues?.getOrNull(1)?.takeIf { it.isNotBlank() }
                     ?: anchor.text().trim()
                 val valid = runCatching { java.net.URI(imageUrl) }.getOrNull()

@@ -335,7 +335,7 @@ fun FaceSearchScreen() {
             Button(onClick = { libraryPicker.launch(arrayOf("image/*")) }, enabled = modelsReady && !working, modifier = Modifier.fillMaxWidth()) {
                 Text(if (working) "ОБРОБКА…" else "ДОДАТИ ФОТО ДЛЯ ПОШУКУ")
             }
-            Text("В індексі: ${indexedPhotos.size} фото · ${indexedPhotos.sumOf { it.faceCount }} облич. Індекс зберігається в пам’яті поточного сеансу.", color = MaterialTheme.colorScheme.onSurface, fontSize = 11.sp)
+            Text("В індексі: ${indexedPhotos.size} фото · ${indexedPhotos.sumOf { it.faceCount }} облич. Вектори зберігаються локально в зашифрованій базі.", color = MaterialTheme.colorScheme.onSurface, fontSize = 11.sp)
 
             Spacer(Modifier.height(12.dp))
             Button(onClick = { runFaceSearch() }, enabled = modelsReady && queryBitmap != null && !working, modifier = Modifier.fillMaxWidth()) {

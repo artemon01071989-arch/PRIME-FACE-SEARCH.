@@ -494,6 +494,22 @@ private fun UnifiedResultsSection(
                 Text("Немає результатів. Виконайте пошук у розділі «Пошук».", color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f), fontSize = 13.sp)
             } else {
                 Text("Унікальних результатів: ${searchResults.items.size}", color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp)
+                val webPages = searchResults.items.filter { it.type == SearchResultType.PAGE }
+                if (webPages.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text("ВЕБСТОРІНКИ: ${webPages.size}", color = MaterialTheme.colorScheme.primary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    webPages.take(30).forEach { item ->
+                        Column(
+                            modifier = Modifier.fillMaxWidth().clickable { onOpen(item.url) }.padding(vertical = 5.dp)
+                        ) {
+                            Text(item.title, color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            Text(item.url, color = MaterialTheme.colorScheme.primary, fontSize = 10.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            item.snippet?.takeIf { it.isNotBlank() }?.let {
+                                Text(it, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f), fontSize = 10.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                    }
+                }
                 // Photo/video pagination
                 loadedPage?.let { page ->
                     Spacer(modifier = Modifier.height(8.dp))

@@ -1,80 +1,174 @@
 package ua.prime.facesearch
 
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.withTimeout
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.jsoup.Jsoup
 import java.net.URLEncoder
+import java.util.concurrent.TimeUnit
 
 /**
- * Aggregates search results from multiple public search engines in parallel.
- *
- * Each source is queried independently; failures in one source do not
- * block others. Results are deduplicated by URL.
+ * Real HTML search adapters. Sources that require an API key or return a
+ * challenge page are reported as unavailable instead of fake successes.
  */
 object SearchAggregator {
-
     data class SearchSource(
         val name: String,
         val urlTemplate: String,
-        val available: Boolean = true
+        val type: SearchResultType = SearchResultType.PAGE
     )
 
+    data class SearchRunResult(
+        val items: List<SearchResultItem>,
+        val statuses: List<SourceStatusUpdate>
+    )
+
+    // Broad source coverage: general web, image and video indexes.
+    // Availability is determined by the live response on every search.
     val sources = listOf(
-        SearchSource("Google", "https://www.google.com/search?q={query}"),
-        SearchSource("Bing", "https://www.bing.com/search?q={query}"),
-        SearchSource("Yahoo", "https://search.yahoo.com/search?p={query}"),
-        SearchSource("DuckDuckGo", "https://duckduckgo.com/?q={query}"),
-        SearchSource("Brave", "https://search.brave.com/search?q={query}"),
+        SearchSource("Google Web", "https://www.google.com/search?q={query}"),
+        SearchSource("Bing Web", "https://www.bing.com/search?q={query}"),
+        SearchSource("DuckDuckGo HTML", "https://html.duckduckgo.com/html/?q={query}"),
+        SearchSource("Brave Search", "https://search.brave.com/search?q={query}"),
+        SearchSource("Yahoo Search", "https://search.yahoo.com/search?p={query}"),
+        SearchSource("Mojeek", "https://www.mojeek.com/search?q={query}"),
+        SearchSource("Qwant", "https://www.qwant.com/?q={query}&t=web"),
+        SearchSource("Ecosia", "https://www.ecosia.org/search?q={query}"),
+        SearchSource("Startpage", "https://www.startpage.com/sp/search?query={query}"),
+        SearchSource("Swisscows", "https://swisscows.com/en/web?query={query}"),
+        SearchSource("MetaGer", "https://metager.org/meta/meta.ger3?eingabe={query}"),
+        SearchSource("Yep", "https://yep.com/web?q={query}"),
         SearchSource("Yandex", "https://yandex.com/search/?text={query}"),
         SearchSource("Baidu", "https://www.baidu.com/s?wd={query}"),
-        SearchSource("Mojeek", "https://www.mojeek.com/search?q={query}"),
-        SearchSource("Qwant", "https://www.qwant.com/?q={query}"),
-        SearchSource("Startpage", "https://www.startpage.com/sp/search?query={query}"),
-        SearchSource("Ecosia", "https://www.ecosia.org/search?q={query}"),
-        SearchSource("Swisscows", "https://swisscows.com/en/web?query={query}"),
-        SearchSource("Yep", "https://yep.com/web?q={query}"),
-        SearchSource("MetaGer", "https://metager.org/meta/meta.ger3?eingabe={query}")
+        SearchSource("Google Images", "https://www.google.com/search?tbm=isch&q={query}", SearchResultType.PHOTO),
+        SearchSource("Bing Images", "https://www.bing.com/images/search?q={query}", SearchResultType.PHOTO),
+        SearchSource("DuckDuckGo Images", "https://duckduckgo.com/?q={query}&iax=images&ia=images", SearchResultType.PHOTO),
+        SearchSource("Google Videos", "https://www.google.com/search?tbm=vid&q={query}", SearchResultType.VIDEO),
+        SearchSource("Bing Videos", "https://www.bing.com/videos/search?q={query}", SearchResultType.VIDEO),
+        SearchSource("YouTube", "https://www.youtube.com/results?search_query={query}", SearchResultType.VIDEO),
+        SearchSource("Internet Archive", "https://archive.org/search?query={query}")
     )
 
-    /**
-     * Build the search URL for a given source and query.
-     */
+    private val client: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(8, TimeUnit.SECONDS)
+            .readTimeout(12, TimeUnit.SECONDS)
+            .callTimeout(15, TimeUnit.SECONDS)
+            .followRedirects(true)
+            .build()
+    }
+
     fun buildUrl(source: SearchSource, query: String): String {
-        val encoded = URLEncoder.encode(query, "UTF-8")
+        val encoded = URLEncoder.encode(query.trim(), "UTF-8")
         return source.urlTemplate.replace("{query}", encoded)
     }
 
-    /**
-     * Deduplicate a list of search results by URL (case-insensitive).
-     */
+    suspend fun searchAll(query: String): SearchRunResult = coroutineScope {
+        require(query.isNotBlank()) { "Введіть пошуковий запит." }
+        val outcomes = sources.map { source ->
+            async(Dispatchers.IO) {
+                try {
+                    withTimeout(16_000) { searchSource(source, query) }
+                } catch (e: Exception) {
+                    SourceSearchOutcome(
+                        emptyList(),
+                        SourceStatusUpdate(source.name, SourceStatus.ERROR, 0,
+                            e.message?.take(180) ?: "Помилка запиту")
+                    )
+                }
+            }
+        }.awaitAll()
+        val raw = outcomes.flatMap { it.items }
+        val (unique, removed) = deduplicate(raw)
+        SearchRunResult(unique, outcomes.map { it.status.copy(resultCount = it.items.size) })
+    }
+
+    private data class SourceSearchOutcome(
+        val items: List<SearchResultItem>,
+        val status: SourceStatusUpdate
+    )
+
+    private fun searchSource(source: SearchSource, query: String): SourceSearchOutcome {
+        val url = buildUrl(source, query)
+        val request = Request.Builder()
+            .url(url)
+            .header("User-Agent", "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 Chrome/122.0 Mobile Safari/537.36")
+            .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
+            .header("Accept-Language", "uk-UA,uk;q=0.9,en;q=0.8")
+            .build()
+
+        client.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) {
+                val status = if (response.code == 401 || response.code == 403 || response.code == 429)
+                    SourceStatus.UNAVAILABLE else SourceStatus.ERROR
+                return SourceSearchOutcome(emptyList(), SourceStatusUpdate(
+                    source.name, status, 0, "HTTP ${response.code}"
+                ))
+            }
+            val html = response.body?.string().orEmpty()
+            if (html.isBlank()) return SourceSearchOutcome(emptyList(),
+                SourceStatusUpdate(source.name, SourceStatus.UNAVAILABLE, 0, "Порожня відповідь"))
+
+            val doc = Jsoup.parse(html, response.request.url.toString())
+            val extracted = extractResults(doc, source, query)
+            val finalStatus = if (extracted.isEmpty()) SourceStatus.UNAVAILABLE else SourceStatus.COMPLETED
+            val message = if (extracted.isEmpty()) "Сторінка не повернула розпізнаваних результатів (можливий JS/CAPTCHA)." else null
+            return SourceSearchOutcome(extracted, SourceStatusUpdate(source.name, finalStatus, extracted.size, message))
+        }
+    }
+
+    internal fun extractResults(doc: org.jsoup.nodes.Document, source: SearchSource, query: String): List<SearchResultItem> {
+        val anchors = linkedSetOf<org.jsoup.nodes.Element>()
+        doc.select("a.result__a, a[data-testid=result-title-a], a:has(h3), a:has(h2), a.heading-serpresult, .web-result a[href], .result a[href], a.ob").forEach { anchors.add(it) }
+        if (anchors.isEmpty()) {
+            doc.select("a[href]").forEach { a ->
+                if (a.text().trim().length >= 12) anchors.add(a)
+            }
+        }
+
+        val ownHosts = setOf(
+            "google.com", "bing.com", "duckduckgo.com", "brave.com", "search.yahoo.com",
+            "mojeek.com", "qwant.com", "ecosia.org", "startpage.com", "swisscows.com",
+            "metager.org", "yep.com", "yandex.com", "baidu.com", "youtube.com", "archive.org"
+        )
+        return anchors.mapNotNull { anchor ->
+            val href = anchor.absUrl("href").trim()
+            val title = anchor.text().replace(Regex("\\s+"), " ").trim()
+            val uri = runCatching { java.net.URI(href) }.getOrNull()
+            val host = uri?.host?.lowercase()?.removePrefix("www.")
+            if (uri?.scheme !in setOf("http", "https") || host.isNullOrBlank() ||
+                ownHosts.any { host == it || host.endsWith(".$it") } ||
+                title.length < 4 || title.equals(query, ignoreCase = true)) return@mapNotNull null
+            val snippet = anchor.parent()?.text()?.replace(Regex("\\s+"), " ")?.trim()
+                ?.takeIf { it.length > title.length + 8 }?.take(300)
+            SearchResultItem(
+                url = uri.toString(),
+                title = title.take(240),
+                source = source.name,
+                type = source.type,
+                snippet = snippet
+            )
+        }.distinctBy { it.url.lowercase().trimEnd('/') }.take(30)
+    }
+
     fun deduplicate(items: List<SearchResultItem>): Pair<List<SearchResultItem>, Int> {
         val seen = mutableSetOf<String>()
         val unique = mutableListOf<SearchResultItem>()
         var removed = 0
         for (item in items) {
             val key = item.url.lowercase().trimEnd('/')
-            if (key in seen) {
-                removed++
-            } else {
-                seen.add(key)
-                unique.add(item)
-            }
+            if (key in seen) removed++ else { seen.add(key); unique.add(item) }
         }
         return unique to removed
     }
 
-    /**
-     * Group results by type.
-     */
     fun groupByType(items: List<SearchResultItem>): Map<SearchResultType, List<SearchResultItem>> =
         items.groupBy { it.type }
 
-    /**
-     * Detect duplicate pages found by different sources.
-     * Returns list of (item, list of sources that found it).
-     */
-    fun findCrossSourceDuplicates(items: List<SearchResultItem>): Map<String, List<SearchResultItem>> {
-        return items.groupBy { it.url.lowercase().trimEnd('/') }
-            .filter { it.value.size > 1 }
-    }
+    fun findCrossSourceDuplicates(items: List<SearchResultItem>): Map<String, List<SearchResultItem>> =
+        items.groupBy { it.url.lowercase().trimEnd('/') }.filter { it.value.size > 1 }
 }

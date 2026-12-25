@@ -68,11 +68,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
-            val context = LocalContext.current
-            val theme = ThemeManager.getTheme(context)
-            PrimeFaceSearchTheme(theme) {
-                PrimeFaceSearchApp()
-            }
+            PrimeFaceSearchApp()
         }
     }
 }
@@ -168,6 +164,7 @@ private fun PrimeFaceSearchApp() {
         }
     }
 
+    PrimeFaceSearchTheme(selectedTheme) {
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -239,24 +236,8 @@ private fun PrimeFaceSearchApp() {
                         loadedPage = null
                         scope.launch {
                             try {
-                                val allResults = mutableListOf<SearchResultItem>()
-                                val statuses = mutableListOf<SourceStatusUpdate>()
-                                for (source in SearchAggregator.sources) {
-                                    statuses.add(SourceStatusUpdate(source.name, SourceStatus.SEARCHING))
-                                    try {
-                                        val url = SearchAggregator.buildUrl(source, searchQuery)
-                                        allResults.add(SearchResultItem(
-                                            url = url,
-                                            title = "Результат пошуку: $searchQuery",
-                                            source = source.name,
-                                            type = SearchResultType.PAGE
-                                        ))
-                                        statuses[statuses.lastIndex] = SourceStatusUpdate(source.name, SourceStatus.COMPLETED, 1)
-                                    } catch (e: Exception) {
-                                        statuses[statuses.lastIndex] = SourceStatusUpdate(source.name, SourceStatus.ERROR, 0, e.message)
-                                    }
-                                }
-                                val (unique, removed) = SearchAggregator.deduplicate(allResults)
+                                val (foundItems, statuses) = SearchAggregator.search(searchQuery)
+                                val (unique, removed) = SearchAggregator.deduplicate(foundItems)
                                 val photos = unique.filter { it.type == SearchResultType.PHOTO }
                                 val videos = unique.filter { it.type == SearchResultType.VIDEO }
                                 val pag = ResultPaginator(photos, videos)
@@ -342,6 +323,7 @@ private fun PrimeFaceSearchApp() {
             )
         }
     }
+    }
 }
 
 private fun decodeSelectedBitmap(context: Context, uri: Uri): android.graphics.Bitmap {
@@ -363,7 +345,7 @@ private fun HomeSection() {
             Spacer(modifier = Modifier.height(8.dp))
             Text("Локальний пошук облич на основі YuNet та SFace. Усі дані обробляються на пристрої.", color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp)
             Spacer(modifier = Modifier.height(12.dp))
-            listOf("• Імпорт фотографій", "• Виявлення облич через YuNet", "• SFace embeddings", "• Порівняння облич", "• Пошук у 14 відкритих джерелах", "• Deep Web index (Common Crawl, Wayback...)", "• AES-256-GCM шифрування", "• 8 тем оформлення", "• Центр діагностики").forEach {
+            listOf("• Імпорт фотографій", "• Виявлення облич через YuNet", "• SFace embeddings", "• Порівняння облич", "• Реальний пошук у відкритих пошукових системах", "• Відкриття знайдених сторінок за посиланнями", "• AES-256-GCM шифрування", "• 8 тем оформлення", "• Центр діагностики").forEach {
                 Text(it, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f), fontSize = 12.sp, modifier = Modifier.padding(vertical = 2.dp))
             }
         }
@@ -379,7 +361,7 @@ private fun SearchSection(
         Column(modifier = Modifier.padding(16.dp)) {
             Text("ЄДИНИЙ ПОШУК", color = MaterialTheme.colorScheme.primary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
             Spacer(modifier = Modifier.height(8.dp))
-            Text("Пошук у 14 відкритих джерелах паралельно.", color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f), fontSize = 12.sp)
+            Text("Пошук у доступних відкритих пошукових системах.", color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f), fontSize = 12.sp)
             Spacer(modifier = Modifier.height(8.dp))
             androidx.compose.material3.OutlinedTextField(
                 value = query, onValueChange = onQueryChange,

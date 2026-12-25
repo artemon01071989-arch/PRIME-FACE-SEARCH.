@@ -153,4 +153,26 @@ class SearchAggregatorTest {
         assertEquals("https://doi.org/10.1234/example", results.first().url)
     }
 
+
+    @Test
+    fun relevanceFilterDropsUnrelatedNavigationResults() {
+        val items = listOf(
+            SearchResultItem("https://example.org/profile/jane-doe", "Jane Doe profile", "Bing", SearchResultType.PAGE),
+            SearchResultItem("https://example.net/weather", "Local weather forecast", "Google", SearchResultType.PAGE)
+        )
+        val filtered = SearchAggregator.filterRelevant(items, "Jane Doe")
+        assertEquals(1, filtered.size)
+        assertEquals("Jane Doe profile", filtered.first().title)
+    }
+
+    @Test
+    fun relevanceFilterRequiresBothTermsForTwoWordQueries() {
+        val items = listOf(
+            SearchResultItem("https://example.org/jane", "Jane's public page", "Bing", SearchResultType.PAGE),
+            SearchResultItem("https://example.org/jane-doe", "Jane Doe profile", "Google", SearchResultType.PAGE)
+        )
+        val filtered = SearchAggregator.filterRelevant(items, "Jane Doe")
+        assertEquals(1, filtered.size)
+        assertEquals("Jane Doe profile", filtered.first().title)
+    }
 }

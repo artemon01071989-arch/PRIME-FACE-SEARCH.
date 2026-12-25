@@ -45,6 +45,12 @@ object SearchAggregator {
         SearchSource("Yep", "https://yep.com/web?q={query}"),
         SearchSource("Yandex", "https://yandex.com/search/?text={query}"),
         SearchSource("Baidu", "https://www.baidu.com/s?wd={query}"),
+        SearchSource("AOL Search", "https://search.aol.com/aol/search?q={query}"),
+        SearchSource("Naver Search", "https://search.naver.com/search.naver?query={query}"),
+        SearchSource("Sogou Search", "https://www.sogou.com/web?query={query}"),
+        SearchSource("Seznam Search", "https://search.seznam.cz/?q={query}"),
+        SearchSource("SearXNG (searx.be)", "https://searx.be/search?q={query}"),
+        SearchSource("SearXNG (sapti.me)", "https://search.sapti.me/search?q={query}"),
         SearchSource("Google Images", "https://www.google.com/search?tbm=isch&q={query}", SearchResultType.PHOTO),
         SearchSource("Bing Images", "https://www.bing.com/images/search?q={query}", SearchResultType.PHOTO),
         SearchSource("DuckDuckGo Images", "https://duckduckgo.com/?q={query}&iax=images&ia=images", SearchResultType.PHOTO),
@@ -149,7 +155,8 @@ object SearchAggregator {
         val ownHosts = setOf(
             "google.com", "bing.com", "duckduckgo.com", "brave.com", "search.yahoo.com",
             "mojeek.com", "qwant.com", "ecosia.org", "startpage.com", "swisscows.com",
-            "metager.org", "yep.com", "yandex.com", "baidu.com", "youtube.com", "archive.org"
+            "metager.org", "yep.com", "yandex.com", "baidu.com", "youtube.com", "archive.org",
+            "search.aol.com", "naver.com", "sogou.com", "seznam.cz", "searx.be", "sapti.me"
         )
         return anchors.mapNotNull { anchor ->
             val href = anchor.absUrl("href").trim()

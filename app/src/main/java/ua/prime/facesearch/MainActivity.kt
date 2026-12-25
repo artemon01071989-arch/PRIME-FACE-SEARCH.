@@ -3,6 +3,8 @@ package ua.prime.facesearch
 import android.content.Context
 import android.content.Intent
 import android.graphics.BitmapFactory
+import android.graphics.ImageDecoder
+import android.os.Build
 import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -22,6 +24,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -46,6 +49,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -302,6 +306,8 @@ private fun PrimeFaceSearchApp(
             "home" -> FaceAnalysisSection(
                 primaryUri = photoUri,
                 secondaryUri = photo2Uri,
+                primaryBitmap = photoBitmap,
+                secondaryBitmap = photo2Bitmap,
                 primaryAnalysis = analysis,
                 secondaryAnalysis = analysis2,
                 comparisonText = comparisonText,
@@ -526,19 +532,55 @@ private fun PrimeFaceSearchApp(
 
 private fun decodeSelectedBitmap(context: Context, uri: Uri): android.graphics.Bitmap {
     val resolver = context.contentResolver
+    // Photo Picker / Google Photos may return cloud-backed content URIs and HEIC/HEIF.
+    // Prefer ImageDecoder on Android 9+; it understands platform-supported still formats.
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+        try {
+            val source = ImageDecoder.createSource(resolver, uri)
+            return ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+                val maxDimension = 2048
+                val width = info.size.width
+                val height = info.size.height
+                val scale = minOf(1.0, maxDimension.toDouble() / maxOf(width, height))
+                if (scale < 1.0) {
+                    decoder.setTargetSize(
+                        (width * scale).toInt().coerceAtLeast(1),
+                        (height * scale).toInt().coerceAtLeast(1)
+                    )
+                }
+                decoder.isMutableRequired = false
+                decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+            }
+        } catch (imageDecoderError: Exception) {
+            // Fall through to BitmapFactory for providers/formats ImageDecoder cannot read.
+        }
+    }
+
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) } ?: throw IllegalStateException("Не вдалося відкрити фото.")
-    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) throw IllegalArgumentException("Не є растровим зображенням.")
-    val maxDimension = 2048; var sampleSize = 1
-    while (bounds.outWidth / sampleSize > maxDimension || bounds.outHeight / sampleSize > maxDimension) sampleSize *= 2
-    val options = BitmapFactory.Options().apply { inSampleSize = sampleSize; inPreferredConfig = android.graphics.Bitmap.Config.ARGB_8888 }
-    return resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) } ?: throw IllegalStateException("Не вдалося декодувати фото.")
+    resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+        ?: throw IllegalStateException("Системний провайдер не відкрив вибране фото. Перевірте доступ до файлу та спробуйте вибрати його ще раз.")
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+        throw IllegalArgumentException("Файл не є підтримуваним растровим зображенням (JPEG, PNG або WebP).")
+    }
+    val maxDimension = 2048
+    var sampleSize = 1
+    while (bounds.outWidth / sampleSize > maxDimension || bounds.outHeight / sampleSize > maxDimension) {
+        sampleSize *= 2
+    }
+    val options = BitmapFactory.Options().apply {
+        inSampleSize = sampleSize
+        inPreferredConfig = android.graphics.Bitmap.Config.ARGB_8888
+    }
+    return resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
+        ?: throw IllegalStateException("Не вдалося декодувати вибране фото. Спробуйте зберегти його на пристрій і вибрати знову.")
 }
 
 @Composable
 private fun FaceAnalysisSection(
     primaryUri: Uri?,
     secondaryUri: Uri?,
+    primaryBitmap: android.graphics.Bitmap?,
+    secondaryBitmap: android.graphics.Bitmap?,
     primaryAnalysis: LocalFaceAnalysis?,
     secondaryAnalysis: LocalFaceAnalysis?,
     comparisonText: String?,
@@ -582,7 +624,18 @@ private fun FaceAnalysisSection(
                 "Фото: системний Photo Picker (Google Фото покаже хмарні матеріали, якщо доступний як провайдер). Диск: виберіть окремий файл у провайдері Google Drive. Це не повний перегляд хмарного акаунта.",
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f), fontSize = 11.sp
             )
-            primaryUri?.let { AsyncImage(model = it, contentDescription = "Перше вибране фото", modifier = Modifier.fillMaxWidth().height(180.dp)) }
+            if (primaryUri != null) {
+                if (primaryBitmap != null && !primaryBitmap.isRecycled) {
+                    Image(
+                        bitmap = primaryBitmap.asImageBitmap(),
+                        contentDescription = "Перше вибране фото",
+                        modifier = Modifier.fillMaxWidth().height(180.dp),
+                        contentScale = ContentScale.Fit
+                    )
+                } else {
+                    Text("Фото вибране, але не вдалося декодувати його для перегляду.", color = StatusRed, fontSize = 12.sp)
+                }
+            }
             Button(
                 onClick = onAnalyze,
                 enabled = primaryUri != null && !isAnalyzing && !isInstalling,
@@ -614,7 +667,18 @@ private fun FaceAnalysisSection(
             Spacer(Modifier.height(12.dp))
             Text("ПОРІВНЯТИ ДВА ФОТО", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
             Button(onClick = onPickSecondary, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text(if (secondaryUri == null) "ОБРАТИ ДРУГЕ ФОТО" else "ЗАМІНИТИ ДРУГЕ ФОТО") }
-            secondaryUri?.let { AsyncImage(model = it, contentDescription = "Друге вибране фото", modifier = Modifier.fillMaxWidth().height(180.dp)) }
+            if (secondaryUri != null) {
+                if (secondaryBitmap != null && !secondaryBitmap.isRecycled) {
+                    Image(
+                        bitmap = secondaryBitmap.asImageBitmap(),
+                        contentDescription = "Друге вибране фото",
+                        modifier = Modifier.fillMaxWidth().height(180.dp),
+                        contentScale = ContentScale.Fit
+                    )
+                } else {
+                    Text("Друге фото вибране, але не вдалося декодувати його для перегляду.", color = StatusRed, fontSize = 12.sp)
+                }
+            }
             Button(onClick = onCompare, enabled = primaryUri != null && secondaryUri != null && !isComparing && !isInstalling, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
                 Text(
                     when {

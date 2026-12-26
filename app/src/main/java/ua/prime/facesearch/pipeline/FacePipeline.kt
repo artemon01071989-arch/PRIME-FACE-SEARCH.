@@ -129,7 +129,7 @@ private fun createMobileSession(env: OrtEnvironment, model: File): OrtSession {
 private class RetinaFaceDetector(env: OrtEnvironment, model: File) {
     private val session = createMobileSession(env, model)
     private val inputName = session.inputNames.first()
-    private val inputSize = 320
+    private val inputSize = 640
     private val anchors = generateAnchors()
     private val confidenceThreshold = 0.50f
     private val nmsThreshold = 0.40f
@@ -236,7 +236,7 @@ private class RetinaFaceDetector(env: OrtEnvironment, model: File) {
                 }
             }
         }
-        check(result.size == 4200) { "Некоректна кількість anchor boxes RetinaFace." }
+        check(result.size == 16800) { "Некоректна кількість anchor boxes RetinaFace." }
         return result
     }
 

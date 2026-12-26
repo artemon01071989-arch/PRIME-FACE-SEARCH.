@@ -1,5 +1,6 @@
 package ua.prime.facesearch
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -87,7 +88,9 @@ object SearchAggregator {
                                 "Bing Videos" -> parseBingVideos(document)
                                 else -> emptyList()
                             }
-                            val items = parsed.map { it.copy(source = source.name) }
+                            val items = parsed
+                                .filter { item -> source.siteDomain?.let { isFromDomain(item.url, it) } ?: true }
+                                .map { it.copy(source = source.name) }
                                 .distinctBy { it.url.lowercase().trimEnd('/') }
                             SourceStatusUpdate(
                                 sourceName = source.name,
@@ -96,6 +99,8 @@ object SearchAggregator {
                                 errorMessage = if (items.isEmpty()) "Пошукова система не повернула розпізнаних результатів або показала CAPTCHA." else null
                             ) to items
                         }
+                    } catch (e: CancellationException) {
+                        throw e
                     } catch (e: Exception) {
                         SourceStatusUpdate(
                             sourceName = source.name,
@@ -169,6 +174,12 @@ object SearchAggregator {
                 snippet = anchor.selectFirst("img")?.attr("alt")
             )
         }.take(20)
+
+    internal fun isFromDomain(url: String, domain: String): Boolean {
+        val host = runCatching { java.net.URI(url).host?.lowercase() }.getOrNull() ?: return false
+        val expected = domain.trim().trim('.').lowercase()
+        return expected.isNotEmpty() && (host == expected || host.endsWith(".$expected"))
+    }
 
     private fun normalizeResultUrl(raw: String, allowSearchHost: Boolean = false): String? {
         val value = raw.trim()

@@ -35,10 +35,9 @@ class FacePipeline private constructor(
         require(source.width > 0 && source.height > 0) { "Порожнє зображення." }
         val detections = detector.detect(source)
         val faces = detections.mapIndexed { index, detection ->
-            val ordered = listOf(
-                detection.landmarks[1], detection.landmarks[0], detection.landmarks[2],
-                detection.landmarks[4], detection.landmarks[3]
-            )
+            // This RetinaFace export follows the upstream label order:
+            // left eye, right eye, nose, left mouth corner, right mouth corner.
+            val ordered = detection.landmarks
             val embedding = recognizer.embed(source, ordered)
             LocalFaceMatch(
                 index = index + 1,

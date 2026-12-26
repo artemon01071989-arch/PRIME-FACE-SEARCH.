@@ -119,14 +119,9 @@ object EncryptedFaceEmbeddingStore {
     /** Reconstruct the face-search library from the encrypted local vault. */
     fun loadPhotoIndex(context: Context): List<IndexedPhoto> =
         loadAll(context)
-            // SFace vectors from older app versions have a different dimension and
-            // cannot be compared with ArcFace MobileFaceNet embeddings.
+            // Only vectors produced by the active 512-dimensional ArcFace model are searchable.
             .filter { it.vector.size == ARCFACE_VECTOR_LENGTH }
             .groupBy { it.sourceDescription }
-
-    /** Number of saved vectors that must be recreated with the currently active ArcFace model. */
-    fun countIncompatibleVectors(context: Context): Int =
-        loadAll(context).count { it.vector.size != ARCFACE_VECTOR_LENGTH }
             .map { (uri, records) ->
                 val first = records.first()
                 IndexedPhoto(
@@ -148,6 +143,10 @@ object EncryptedFaceEmbeddingStore {
                     indexed = records.isNotEmpty()
                 )
             }
+
+    /** Number of saved vectors that must be recreated with the currently active ArcFace model. */
+    fun countIncompatibleVectors(context: Context): Int =
+        loadAll(context).count { it.vector.size != ARCFACE_VECTOR_LENGTH }
 
     fun search(context: Context, queryVector: FloatArray, topK: Int = 20): List<FaceSearchHit> {
         require(queryVector.isNotEmpty() && queryVector.all { it.isFinite() }) { "Некоректний пошуковий вектор." }

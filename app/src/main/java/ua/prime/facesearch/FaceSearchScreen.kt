@@ -8,7 +8,6 @@ import android.graphics.ImageDecoder
 import android.os.Build
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
@@ -114,7 +113,7 @@ fun FaceSearchScreen() {
         }
     }
 
-    val queryPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+    val queryPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             try { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) { }
             // Clear the previous reference immediately: a failed decode must not leave
@@ -217,7 +216,7 @@ fun FaceSearchScreen() {
         }
     }
 
-    val libraryPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(maxItems = 200)) { uris ->
+    val libraryPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isNotEmpty()) {
             uris.forEach { uri ->
                 try { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) { }
@@ -386,7 +385,7 @@ fun FaceSearchScreen() {
 
             Spacer(Modifier.height(12.dp))
             Text("1. ЕТАЛОННЕ ФОТО", color = MaterialTheme.colorScheme.primary, fontSize = 13.sp)
-            Button(onClick = { queryPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }, enabled = !working, modifier = Modifier.fillMaxWidth()) { Text("ВИБРАТИ ФОТО ДЛЯ ПОШУКУ") }
+            Button(onClick = { queryPicker.launch(arrayOf("image/*")) }, enabled = !working, modifier = Modifier.fillMaxWidth()) { Text("ВИБРАТИ ФОТО ДЛЯ ПОШУКУ") }
             queryBitmap?.let { bitmap ->
                 Image(
                     bitmap = bitmap.asImageBitmap(),
@@ -411,7 +410,7 @@ fun FaceSearchScreen() {
 
             Spacer(Modifier.height(12.dp))
             Text("2. ЛОКАЛЬНА БАЗА ФОТО", color = MaterialTheme.colorScheme.primary, fontSize = 13.sp)
-            Button(onClick = { libraryPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }, enabled = modelsReady && !working && !restoringLibrary, modifier = Modifier.fillMaxWidth()) {
+            Button(onClick = { libraryPicker.launch(arrayOf("image/*")) }, enabled = modelsReady && !working && !restoringLibrary, modifier = Modifier.fillMaxWidth()) {
                 Text(if (restoringLibrary) "ВІДНОВЛЕННЯ ІНДЕКСУ…" else if (working) "ОБРОБКА…" else "ДОДАТИ ФОТО ДЛЯ ПОШУКУ")
             }
             Text("Відкривається системний Photo Picker: локальні фото та доступні хмарні джерела, зокрема Google Photos, якщо вони підключені на пристрої.", color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f), fontSize = 10.sp)
@@ -424,7 +423,7 @@ fun FaceSearchScreen() {
 
             Spacer(Modifier.height(12.dp))
             Text("3. ПОРІВНЯННЯ ДВОХ ФОТО", color = MaterialTheme.colorScheme.primary, fontSize = 13.sp)
-            Button(onClick = { comparisonPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }, enabled = !working, modifier = Modifier.fillMaxWidth()) { Text("ВИБРАТИ ДРУГЕ ФОТО") }
+            Button(onClick = { comparisonPicker.launch(arrayOf("image/*")) }, enabled = !working, modifier = Modifier.fillMaxWidth()) { Text("ВИБРАТИ ДРУГЕ ФОТО") }
             comparisonBitmap?.let { bitmap ->
                 Image(
                     bitmap = bitmap.asImageBitmap(),

@@ -280,7 +280,8 @@ private class RetinaFaceDetector(private val env: OrtEnvironment, model: File) {
 }
 
 private class ArcFaceRecognizer(private val env: OrtEnvironment, model: File) {
-    private val session = createMobileSession(env, model)
+    private val modelSession = createMobileSession(env, model)
+    private val session = modelSession.session
     private val inputName = session.inputNames.first()
 
     fun embed(source: Bitmap, landmarks: List<FacePoint>): FloatArray {

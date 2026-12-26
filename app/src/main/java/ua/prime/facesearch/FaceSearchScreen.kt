@@ -418,7 +418,7 @@ fun FaceSearchScreen() {
             Text("В індексі: ${indexedPhotos.size} фото · ${indexedPhotos.sumOf { it.faceCount }} облич. Вектори зберігаються локально в зашифрованій базі.", color = MaterialTheme.colorScheme.onSurface, fontSize = 11.sp)
 
             Spacer(Modifier.height(12.dp))
-            Button(onClick = { runFaceSearch() }, enabled = queryBitmap != null && !working && !restoringLibrary, modifier = Modifier.fillMaxWidth()) {
+            Button(onClick = { runFaceSearch() }, enabled = queryBitmap != null && modelsReady && !working && !restoringLibrary, modifier = Modifier.fillMaxWidth()) {
                 Text(if (working) "АНАЛІЗУЮ…" else "ЗНАЙТИ СХОЖІ ОБЛИЧЧЯ")
             }
 
@@ -433,7 +433,7 @@ fun FaceSearchScreen() {
                     modifier = Modifier.size(160.dp).clip(RoundedCornerShape(8.dp))
                 )
             }
-            Button(onClick = { runComparison() }, enabled = queryBitmap != null && comparisonBitmap != null && !working, modifier = Modifier.fillMaxWidth()) {
+            Button(onClick = { runComparison() }, enabled = queryBitmap != null && comparisonBitmap != null && modelsReady && !working, modifier = Modifier.fillMaxWidth()) {
                 Text("ПОРІВНЯТИ СХОЖІСТЬ")
             }
 

@@ -151,21 +151,24 @@ fun FaceSearchScreen() {
     }
 
     fun loadReferenceFromUrl() {
+        if (working) return
         val submittedUrl = imageUrl.trim()
         if (submittedUrl.isBlank()) {
             error = "Вставте пряме HTTPS-посилання на файл зображення."
             return
         }
+        // Set the guard synchronously before launching: rapid repeated taps must not
+        // start parallel downloads and allocate multiple full-resolution bitmaps.
+        working = true
+        error = null
+        // Do not leave a previously selected photo active if the new URL fails.
+        queryBitmap = null
+        queryUri = null
+        queryAnalysis = null
+        hits = emptyList()
+        comparisonReport = null
+        status = "Завантаження фото за посиланням…"
         scope.launch {
-            working = true
-            error = null
-            // Do not leave a previously selected photo active if the new URL fails.
-            queryBitmap = null
-            queryUri = null
-            queryAnalysis = null
-            hits = emptyList()
-            comparisonReport = null
-            status = "Завантаження фото за посиланням…"
             try {
                 val bitmap = withContext(Dispatchers.IO) { downloadFaceBitmap(submittedUrl) }
                 // Let the previous UI bitmap be reclaimed after recomposition; avoid recycling a displayed bitmap.
@@ -183,6 +186,7 @@ fun FaceSearchScreen() {
             } catch (e: Exception) {
                 queryBitmap = null
                 error = e.message ?: "Не вдалося завантажити фото за посиланням."
+                status = "Фото не завантажено."
             } finally {
                 working = false
             }

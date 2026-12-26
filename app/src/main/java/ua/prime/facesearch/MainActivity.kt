@@ -134,11 +134,27 @@ private fun PrimeFaceSearchApp() {
     ) { uri: Uri? ->
         if (uri != null) {
             photoUri = uri
+            photoBitmap = null
             analysis = null
             photoError = null
             comparison = null
-            try { photoBitmap = decodeSelectedBitmap(context, uri) }
-            catch (e: Exception) { photoError = e.message ?: "Помилка завантаження фото." }
+            isAnalyzing = true
+            scope.launch {
+                try {
+                    val bitmap = withContext(Dispatchers.IO) { decodeSelectedBitmap(context.applicationContext, uri) }
+                    photoBitmap = bitmap
+                } catch (e: OutOfMemoryError) {
+                    photoUri = null
+                    photoBitmap = null
+                    photoError = "Недостатньо пам’яті для відкриття фото. Виберіть зображення меншого розміру."
+                } catch (e: Exception) {
+                    photoUri = null
+                    photoBitmap = null
+                    photoError = e.message ?: "Помилка завантаження фото."
+                } finally {
+                    isAnalyzing = false
+                }
+            }
         }
     }
 
@@ -148,11 +164,27 @@ private fun PrimeFaceSearchApp() {
     ) { uri: Uri? ->
         if (uri != null) {
             photo2Uri = uri
+            photo2Bitmap = null
             analysis2 = null
             photo2Error = null
             comparison = null
-            try { photo2Bitmap = decodeSelectedBitmap(context, uri) }
-            catch (e: Exception) { photo2Error = e.message ?: "Помилка завантаження фото." }
+            isAnalyzing2 = true
+            scope.launch {
+                try {
+                    val bitmap = withContext(Dispatchers.IO) { decodeSelectedBitmap(context.applicationContext, uri) }
+                    photo2Bitmap = bitmap
+                } catch (e: OutOfMemoryError) {
+                    photo2Uri = null
+                    photo2Bitmap = null
+                    photo2Error = "Недостатньо пам’яті для відкриття другого фото. Виберіть менше зображення."
+                } catch (e: Exception) {
+                    photo2Uri = null
+                    photo2Bitmap = null
+                    photo2Error = e.message ?: "Помилка завантаження другого фото."
+                } finally {
+                    isAnalyzing2 = false
+                }
+            }
         }
     }
 
@@ -401,12 +433,22 @@ private fun PrimeFaceSearchApp() {
 private fun decodeSelectedBitmap(context: Context, uri: Uri): android.graphics.Bitmap {
     val resolver = context.contentResolver
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) } ?: throw IllegalStateException("Не вдалося відкрити фото.")
-    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) throw IllegalArgumentException("Не є растровим зображенням.")
-    val maxDimension = 2048; var sampleSize = 1
-    while (bounds.outWidth / sampleSize > maxDimension || bounds.outHeight / sampleSize > maxDimension) sampleSize *= 2
-    val options = BitmapFactory.Options().apply { inSampleSize = sampleSize; inPreferredConfig = android.graphics.Bitmap.Config.ARGB_8888 }
-    return resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) } ?: throw IllegalStateException("Не вдалося декодувати фото.")
+    resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+        ?: throw IllegalStateException("Не вдалося відкрити фото.")
+    require(bounds.outWidth > 0 && bounds.outHeight > 0) { "Вибраний файл не є коректним растровим зображенням." }
+
+    // Bound decoded memory on mid-range devices: never create a full-resolution bitmap.
+    val maxDimension = 1600
+    var sampleSize = 1
+    while (bounds.outWidth / sampleSize > maxDimension || bounds.outHeight / sampleSize > maxDimension) {
+        sampleSize *= 2
+    }
+    val options = BitmapFactory.Options().apply {
+        inSampleSize = sampleSize
+        inPreferredConfig = android.graphics.Bitmap.Config.RGB_565
+    }
+    return resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
+        ?: throw IllegalStateException("Не вдалося декодувати вибране фото.")
 }
 
 @Composable

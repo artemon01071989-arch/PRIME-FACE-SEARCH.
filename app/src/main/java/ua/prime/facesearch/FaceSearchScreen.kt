@@ -274,7 +274,7 @@ fun FaceSearchScreen() {
             return
         }
         if (!modelsReady) {
-            error = "Моделі YuNet / SFace ще не готові. Перевірте розділ «Моделі»."
+            error = "Моделі YuNet / ArcFace ще не готові. Перевірте розділ «Моделі»."
             return
         }
         scope.launch {

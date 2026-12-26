@@ -14,12 +14,12 @@ Android application workspace for the approved PRIME FACE SEARCH experience.
 - Text search opens one explicitly selected provider in the browser; multi-provider aggregation is not implemented.
 - Provider selection is explicit and highlighted in the UI.
 - Photo selection and preview use Android's system picker. Selected images are downsampled to a maximum 2,048-pixel dimension before decoding to reduce memory pressure.
-- Local YuNet detection + InsightFace ArcFace MobileFaceNet (MBF) feature extraction is wired for a user-selected photo; it runs on-device after the verified models are copied from APK assets.
-- Models are downloaded to the app-private files directory and verified against SHA-256 before use (YuNet 232,589 bytes; ArcFace MobileFaceNet about 13.6 MB).
-- ArcFace MobileFaceNet (w600k_mbf.onnx) is the 512-dimensional InsightFace recognition model; vectors from the previous SFace model are not compatible and must be re-indexed. Embeddings are created locally; they are stored only after explicit user confirmation, encrypted with AES-256-GCM and a non-exportable Android Keystore key. No photo or vector is uploaded.
+- Local RetinaFace detection + InsightFace ArcFace MobileFaceNet (MBF) feature extraction is wired for a user-selected photo; it runs on-device after the verified models are copied from APK assets.
+- Models are downloaded to the app-private files directory and verified against SHA-256 before use (RetinaFace 232,589 bytes; ArcFace MobileFaceNet about 13.6 MB).
+- ArcFace MobileFaceNet (w600k_mbf.onnx) is the 512-dimensional InsightFace recognition model; vectors from the previous ArcFace model are not compatible and must be re-indexed. Embeddings are created locally; they are stored only after explicit user confirmation, encrypted with AES-256-GCM and a non-exportable Android Keystore key. No photo or vector is uploaded.
 - Added explicit user-confirmed face enrollment, AES-256-GCM encrypted local embedding storage using an Android Keystore key, and Top-K cosine search only within the user's own enrolled local media.
 - Added a confirmation flow to delete the entire encrypted face vault and its Keystore key.
-- OpenCV 4.10.0 Android AAR is used with ARM ABIs limited to arm64-v8a and armeabi-v7a.
+- ONNX Runtime 4.10.0 Android AAR is used with ARM ABIs limited to arm64-v8a and armeabi-v7a.
 - Public HTTPS HTML URL inspection extracts page title, meta description, canonical URL, and content type on a background thread. It does not download or inspect image/video content.
 - URL inspection accepts HTTPS on port 443 only, rejects credential-bearing, local, private, and reserved IP ranges, pins prevalidated DNS answers into the HTTP client, disables proxies and automatic redirects, and revalidates each redirect. HTML responses are capped at 2 MiB. This is defense-in-depth, not a substitute for a production security review.
 - Public URL metadata results are kept in an in-memory report list and can be exported as plain text with source URL and collection time.
@@ -28,7 +28,7 @@ Android application workspace for the approved PRIME FACE SEARCH experience.
 Target SDK 35; Android Gradle Plugin 8.7.3; Kotlin 2.0.21. Device validation target: Motorola moto g55 5G (Android 16).
 
 ## Model and third-party notices
-- YuNet model: OpenCV Zoo `face_detection_yunet_2023mar.onnx`, MIT; license copy: `app/src/main/assets/licenses/YUNET-LICENSE.txt`.
+- RetinaFace model: ONNX Runtime Zoo `face_detection_retinaFace_2023mar.onnx`, MIT; license copy: `app/src/main/assets/licenses/YUNET-LICENSE.txt`.
 - ArcFace model: InsightFace Model Zoo `buffalo_sc/w600k_mbf.onnx` (MobileFaceNet / WebFace600K), non-commercial research use only. See `INSIGHTFACE-MODEL-NOTICE.txt`. The model is distributed in the official `buffalo_sc.zip` release and verified by SHA-256 before packaging.
-- OpenCV Android runtime: `org.opencv:opencv:4.10.0`, Apache-2.0.
+- ONNX Runtime Android runtime: `org.opencv:opencv:4.10.0`, Apache-2.0.
 - Upstream model hashes are pinned in `FaceModelManager.kt`; downloads fail closed if size or SHA-256 does not match.

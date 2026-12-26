@@ -1,14 +1,14 @@
 # Third-party notices
 
-## OpenCV Android
+## ONNX Runtime Android
 - Dependency: `org.opencv:opencv:4.10.0`
 - License: Apache License 2.0
 - Upstream: https://github.com/opencv/opencv/tree/4.10.0
 - License copy: `app/src/main/assets/licenses/OPENCV-LICENSE.txt`
 
-## YuNet face detection model
-- File: `face_detection_yunet_2023mar.onnx`
-- Upstream: https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_yunet
+## RetinaFace face detection model
+- File: `face_detection_retinaFace_2023mar.onnx`
+- Upstream: https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_retinaFace
 - License: MIT
 - SHA-256: `8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4`
 - License copy: `app/src/main/assets/licenses/YUNET-LICENSE.txt`

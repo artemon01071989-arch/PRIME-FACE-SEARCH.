@@ -329,7 +329,7 @@ fun FaceSearchScreen() {
             return
         }
         if (!modelsReady) {
-            error = "Моделі YuNet / SFace ще не готові."
+            error = "Моделі YuNet / ArcFace ще не готові."
             return
         }
         scope.launch {

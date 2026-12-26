@@ -95,6 +95,22 @@ class FaceSearchEngineTest {
     }
 
     @Test
+    fun searchSkipsLegacyEmbeddingWithDifferentModelDimension() {
+        val lib = PhotoLibrary()
+        lib.add(photo("legacy-sface", FloatArray(128) { 0.1f }))
+        lib.add(photo("arcface", FloatArray(512) { if (it == 0) 1f else 0f }))
+
+        val hits = FaceSearchEngine.search(
+            lib,
+            FloatArray(512) { if (it == 0) 1f else 0f },
+            threshold = 0.5
+        )
+
+        assertEquals(1, hits.size)
+        assertEquals("arcface", hits.first().photo.id)
+    }
+
+    @Test
     fun removePhotoWorks() {
         val lib = PhotoLibrary()
         lib.add(photo("a", floatArrayOf(1f, 0f)))

@@ -13,7 +13,7 @@ data class IndexedFaceSearchHit(
  * Pure, testable search logic over [PhotoLibrary].
  *
  * All heavy I/O (decoding, YuNet, SFace) happens elsewhere; this object
- * only compares already-computed embeddings.
+ * only compares already-computed ArcFace embeddings.
  */
 object FaceSearchEngine {
 
@@ -33,6 +33,8 @@ object FaceSearchEngine {
         val hits = mutableListOf<IndexedFaceSearchHit>()
         for (photo in library.indexedPhotos()) {
             for (face in photo.faces) {
+                // Skip stale or foreign-model vectors instead of failing the entire search.
+                if (face.embedding.size != queryEmbedding.size) continue
                 val sim = LocalFaceAnalyzer.cosineSimilarity(queryEmbedding, face.embedding)
                 if (sim >= threshold) {
                     hits.add(IndexedFaceSearchHit(photo, face, sim))
@@ -88,6 +90,7 @@ object FaceSearchEngine {
                 var isDup = false
                 for (fa in a.faces) {
                     for (fb in b.faces) {
+                        if (fa.embedding.size != fb.embedding.size) continue
                         if (LocalFaceAnalyzer.cosineSimilarity(fa.embedding, fb.embedding) >= duplicateThreshold) {
                             isDup = true
                             break

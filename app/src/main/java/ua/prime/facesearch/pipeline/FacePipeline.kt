@@ -100,34 +100,43 @@ class FacePipeline private constructor(
     }
 }
 
-private fun createMobileSession(env: OrtEnvironment, model: File): OrtSession {
-    var nnapiFailure: Exception? = null
-    try {
-        val options = OrtSession.SessionOptions()
+private class OrtSessionBundle(
+    val session: OrtSession,
+    private val options: OrtSession.SessionOptions
+) : AutoCloseable {
+    override fun close() {
         try {
-            options.setIntraOpNumThreads(2)
-            options.addNnapi()
-            return env.createSession(model.absolutePath, options)
+            session.close()
         } finally {
             options.close()
         }
-    } catch (error: Exception) {
-        nnapiFailure = error
     }
-    val cpuOptions = OrtSession.SessionOptions()
+}
+
+private fun createMobileSession(env: OrtEnvironment, model: File): OrtSessionBundle {
+    val nnapiOptions = OrtSession.SessionOptions()
     try {
-        cpuOptions.setIntraOpNumThreads(2)
-        return env.createSession(model.absolutePath, cpuOptions)
-    } catch (cpuError: Exception) {
-        nnapiFailure?.let(cpuError::addSuppressed)
-        throw IllegalStateException("Не вдалося запустити ONNX-модель на NNAPI або CPU.", cpuError)
-    } finally {
-        cpuOptions.close()
+        nnapiOptions.setIntraOpNumThreads(2)
+        nnapiOptions.addNnapi()
+        // SessionOptions must remain alive until the associated session is closed.
+        return OrtSessionBundle(env.createSession(model.absolutePath, nnapiOptions), nnapiOptions)
+    } catch (nnapiError: Exception) {
+        nnapiOptions.close()
+        val cpuOptions = OrtSession.SessionOptions()
+        try {
+            cpuOptions.setIntraOpNumThreads(2)
+            return OrtSessionBundle(env.createSession(model.absolutePath, cpuOptions), cpuOptions)
+        } catch (cpuError: Exception) {
+            cpuOptions.close()
+            cpuError.addSuppressed(nnapiError)
+            throw IllegalStateException("Не вдалося запустити ONNX-модель на NNAPI або CPU.", cpuError)
+        }
     }
 }
 
 private class RetinaFaceDetector(private val env: OrtEnvironment, model: File) {
-    private val session = createMobileSession(env, model)
+    private val modelSession = createMobileSession(env, model)
+    private val session = modelSession.session
     private val inputName = session.inputNames.first()
     private val inputSize = 640
     private val anchors = generateAnchors()

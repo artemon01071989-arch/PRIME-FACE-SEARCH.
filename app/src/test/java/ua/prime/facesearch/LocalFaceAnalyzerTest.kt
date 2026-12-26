@@ -40,11 +40,11 @@ class LocalFaceAnalyzerTest {
     @Test
     fun arcFaceAlignmentIsIdentityForCanonicalLandmarks() {
         val landmarks = arrayOf(
-            FacePoint(38.2946, 51.6963),
-            Point(73.5318, 51.5014),
-            Point(56.0252, 71.7366),
-            Point(41.5493, 92.3655),
-            Point(70.7299, 92.2041)
+            FaceFacePoint(38.2946, 51.6963),
+            FacePoint(73.5318, 51.5014),
+            FacePoint(56.0252, 71.7366),
+            FacePoint(41.5493, 92.3655),
+            FacePoint(70.7299, 92.2041)
         )
 
         val transform = LocalFaceAnalyzer.estimateArcFaceTransform(landmarks)

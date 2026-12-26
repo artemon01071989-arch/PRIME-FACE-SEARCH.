@@ -105,7 +105,7 @@ fun FaceSearchScreen() {
                 status = "Відновлено ArcFace-індекс: ${restored.size} фото, ${restored.sumOf { it.faceCount }} облич."
             }
             if (incompatibleVectors > 0) {
-                status = "Пропущено $incompatibleVectors старих векторів ArcFace: вони несумісні з ArcFace. Повторно додайте ці фото до локальної бази."
+                status = "Пропущено $incompatibleVectors старих векторів SFace: вони несумісні з ArcFace. Повторно додайте ці фото до локальної бази."
             }
         } catch (e: Exception) {
             error = "Не вдалося відновити зашифрований індекс: ${e.message ?: "невідома помилка"}"

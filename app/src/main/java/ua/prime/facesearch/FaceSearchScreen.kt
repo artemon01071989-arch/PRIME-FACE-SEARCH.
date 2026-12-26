@@ -218,7 +218,8 @@ fun FaceSearchScreen() {
 
     val libraryPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isNotEmpty()) {
-            uris.forEach { uri ->
+            val selectedUris = uris.take(200)
+            selectedUris.forEach { uri ->
                 try { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) { }
             }
             scope.launch {
@@ -228,7 +229,7 @@ fun FaceSearchScreen() {
                 var noFaces = 0
                 val failures = mutableListOf<String>()
                 try {
-                    for (uri in uris) {
+                    for (uri in selectedUris) {
                         try {
                             val indexed = withContext(Dispatchers.IO) {
                                 val bitmap = decodeFaceBitmap(context, uri)
@@ -413,7 +414,7 @@ fun FaceSearchScreen() {
             Button(onClick = { libraryPicker.launch(arrayOf("image/*")) }, enabled = modelsReady && !working && !restoringLibrary, modifier = Modifier.fillMaxWidth()) {
                 Text(if (restoringLibrary) "ВІДНОВЛЕННЯ ІНДЕКСУ…" else if (working) "ОБРОБКА…" else "ДОДАТИ ФОТО ДЛЯ ПОШУКУ")
             }
-            Text("Відкривається системний Photo Picker: локальні фото та доступні хмарні джерела, зокрема Google Photos, якщо вони підключені на пристрої.", color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f), fontSize = 10.sp)
+            Text("Відкривається системний вибір файлів Android. Можна вибрати до 200 зображень із пам’яті або доступних файлових провайдерів.", color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f), fontSize = 10.sp)
             Text("В індексі: ${indexedPhotos.size} фото · ${indexedPhotos.sumOf { it.faceCount }} облич. Вектори зберігаються локально в зашифрованій базі.", color = MaterialTheme.colorScheme.onSurface, fontSize = 11.sp)
 
             Spacer(Modifier.height(12.dp))

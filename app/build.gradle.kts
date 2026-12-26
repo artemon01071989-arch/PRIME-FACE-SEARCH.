@@ -38,7 +38,7 @@ dependencies {
     implementation("io.coil-kt:coil-compose:2.7.0")
     implementation("org.jsoup:jsoup:1.18.3")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
-    implementation("org.opencv:opencv:4.10.0")
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.17.0")
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.compose.material3:material3")
@@ -49,15 +49,15 @@ dependencies {
     testImplementation("org.json:json:20240303")
 }
 
-// Fetch YuNet from OpenCV Zoo and ArcFace MobileFaceNet from the official InsightFace model-zoo release.
+// Fetch RetinaFace MobileNetV1-0.25 and ArcFace MobileFaceNet ONNX models; verify SHA-256 before packaging.
 // Verify both the published archive checksum and the extracted ONNX model checksum before packaging.
 val downloadFaceModels by tasks.registering {
     val assetsDir = layout.projectDirectory.dir("src/main/assets")
     val modelFiles = listOf(
         Triple(
-            "face_detection_yunet_2023mar.onnx",
-            "https://huggingface.co/opencv/face_detection_yunet/resolve/main/face_detection_yunet_2023mar.onnx",
-            "8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4"
+            "retinaface_mv1_0.25.onnx",
+            "https://github.com/yakhyo/retinaface-pytorch/releases/download/v0.0.1/retinaface_mv1_0.25.onnx",
+            "b7a7acab55e104dce6f32cdfff929bd83946da5cd869b9e2e9bdffafd1b7e4a5"
         )
     )
     val arcFaceArchiveUrl = "https://github.com/deepinsight/insightface/releases/download/model-zoo/buffalo_sc.zip"

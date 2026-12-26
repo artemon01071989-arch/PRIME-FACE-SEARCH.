@@ -13,11 +13,11 @@
 - SHA-256: `8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4`
 - License copy: `app/src/main/assets/licenses/YUNET-LICENSE.txt`
 
-## SFace face feature model
-- File: `face_recognition_sface_2021dec_int8bq.onnx`
-- Upstream: https://github.com/opencv/opencv_zoo/tree/main/models/face_recognition_sface
+## InsightFace ArcFace MobileFaceNet face-recognition model
+- File: `w600k_mbf.onnx`
+- Upstream: https://github.com/deepinsight/insightface/releases/tag/model-zoo (buffalo_sc package)
 - License: Apache License 2.0
 - SHA-256: `fb143eea07838aa532d1c95df5f69899974ea0140e1fba05e94204be13ed74ee`
-- License copy: `app/src/main/assets/licenses/SFACE-LICENSE.txt`
+- Model license: non-commercial research use only, per InsightFace Model Zoo notice. See `INSIGHTFACE-MODEL-NOTICE.txt`.
 
 Models are downloaded on demand into the app-private files directory. The app checks the exact file size and SHA-256 before loading a model. No user photo or face embedding is uploaded by this local analysis path.

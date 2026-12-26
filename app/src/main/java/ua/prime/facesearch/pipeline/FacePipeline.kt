@@ -138,6 +138,8 @@ private class RetinaFaceDetector(env: OrtEnvironment, model: File) {
         val scale = min(inputSize.toDouble() / bitmap.width, inputSize.toDouble() / bitmap.height)
         val resizedWidth = (bitmap.width * scale).toInt().coerceAtLeast(1)
         val resizedHeight = (bitmap.height * scale).toInt().coerceAtLeast(1)
+        val scaleX = resizedWidth.toDouble() / bitmap.width
+        val scaleY = resizedHeight.toDouble() / bitmap.height
         val resized = if (resizedWidth != bitmap.width || resizedHeight != bitmap.height) {
             Bitmap.createScaledBitmap(bitmap, resizedWidth, resizedHeight, true)
         } else bitmap
@@ -183,18 +185,18 @@ private class RetinaFaceDetector(env: OrtEnvironment, model: File) {
                         val centerY = prior[1] + locations[base + 1] * 0.1f * prior[3]
                         val width = prior[2] * exp(locations[base + 2] * 0.2f)
                         val height = prior[3] * exp(locations[base + 3] * 0.2f)
-                        val x1 = ((centerX - width / 2f) * inputSize / scale).toFloat().coerceIn(0f, bitmap.width.toFloat())
-                        val y1 = ((centerY - height / 2f) * inputSize / scale).toFloat().coerceIn(0f, bitmap.height.toFloat())
-                        val x2 = ((centerX + width / 2f) * inputSize / scale).toFloat().coerceIn(0f, bitmap.width.toFloat())
-                        val y2 = ((centerY + height / 2f) * inputSize / scale).toFloat().coerceIn(0f, bitmap.height.toFloat())
+                        val x1 = ((centerX - width / 2f) * inputSize / scaleX).toFloat().coerceIn(0f, bitmap.width.toFloat())
+                        val y1 = ((centerY - height / 2f) * inputSize / scaleY).toFloat().coerceIn(0f, bitmap.height.toFloat())
+                        val x2 = ((centerX + width / 2f) * inputSize / scaleX).toFloat().coerceIn(0f, bitmap.width.toFloat())
+                        val y2 = ((centerY + height / 2f) * inputSize / scaleY).toFloat().coerceIn(0f, bitmap.height.toFloat())
                         if (x2 <= x1 || y2 <= y1) continue
                         val points = ArrayList<FacePoint>(5)
                         for (p in 0 until 5) {
                             val px = prior[0] + landmarkValues[i * 10 + p * 2] * 0.1f * prior[2]
                             val py = prior[1] + landmarkValues[i * 10 + p * 2 + 1] * 0.1f * prior[3]
                             points += FacePoint(
-                                (px * inputSize / scale).coerceIn(0.0, bitmap.width.toDouble()),
-                                (py * inputSize / scale).coerceIn(0.0, bitmap.height.toDouble())
+                                (px * inputSize / scaleX).coerceIn(0.0, bitmap.width.toDouble()),
+                                (py * inputSize / scaleY).coerceIn(0.0, bitmap.height.toDouble())
                             )
                         }
                         candidates += RetinaFaceDetection(x1, y1, x2, y2, confidence, points)

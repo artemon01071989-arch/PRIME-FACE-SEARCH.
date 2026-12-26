@@ -69,6 +69,7 @@ fun FaceSearchScreen() {
     var comparisonReport by remember { mutableStateOf<FaceComparisonReport?>(null) }
 
     var indexedPhotos by remember { mutableStateOf<List<IndexedPhoto>>(emptyList()) }
+    var libraryReady by remember { mutableStateOf(false) }
     var hits by remember { mutableStateOf<List<IndexedFaceSearchHit>>(emptyList()) }
     var working by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -102,6 +103,8 @@ fun FaceSearchScreen() {
             }
         } catch (e: Exception) {
             error = "Не вдалося відновити зашифрований індекс: ${e.message ?: "невідома помилка"}"
+        } finally {
+            libraryReady = true
         }
     }
 
@@ -203,6 +206,7 @@ fun FaceSearchScreen() {
                 error = null
                 var added = 0
                 var noFaces = 0
+                var persistenceSucceeded = false
                 val failures = mutableListOf<String>()
                 try {
                     for (uri in uris) {
@@ -234,11 +238,13 @@ fun FaceSearchScreen() {
                         withContext(Dispatchers.IO) {
                             EncryptedFaceEmbeddingStore.replacePhotoIndex(context.applicationContext, library.photos)
                         }
+                        persistenceSucceeded = true
                     } catch (e: Exception) {
                         error = "Не вдалося зберегти зашифрований індекс: ${e.message ?: "невідома помилка"}"
                     }
                     indexedPhotos = library.photos
-                    status = "Додано фото з обличчями: $added. Без виявлених облич: $noFaces. Усього в індексі: ${indexedPhotos.size}. Індекс збережено локально в зашифрованому вигляді."
+                    status = "Додано фото з обличчями: $added. Без виявлених облич: $noFaces. Усього в індексі: ${indexedPhotos.size}. " +
+                        if (persistenceSucceeded) "Індекс збережено локально в зашифрованому вигляді." else "Помилка збереження індексу — перевірте повідомлення про помилку."
                     if (failures.isNotEmpty()) error = failures.take(3).joinToString("\n")
                 } finally {
                     working = false
@@ -255,6 +261,10 @@ fun FaceSearchScreen() {
         }
         if (!modelsReady) {
             error = "Моделі YuNet / SFace ще не готові. Перевірте розділ «Моделі»."
+            return
+        }
+        if (!libraryReady) {
+            error = "Ще триває відновлення локального індексу. Зачекайте завершення."
             return
         }
         scope.launch {
@@ -281,7 +291,7 @@ fun FaceSearchScreen() {
                         )
                     }
                     hits = found
-                    status = if (found.isEmpty()) "Облич на еталонному фото: ${analysis.faces.size}. Збігів із порогом 50% не знайдено."
+                    status = if (found.isEmpty()) "Облич на еталонному фото: ${analysis.faces.size}. Збігів із порогом косинусної схожості 0,50 не знайдено."
                     else "Облич на еталонному фото: ${analysis.faces.size}. Унікальних збігів: ${found.size}. Показано за спаданням схожості."
                 }
             } catch (e: Exception) {
@@ -376,15 +386,15 @@ fun FaceSearchScreen() {
 
             Spacer(Modifier.height(12.dp))
             Text("2. ЛОКАЛЬНА БАЗА ФОТО", color = MaterialTheme.colorScheme.primary, fontSize = 13.sp)
-            Button(onClick = { libraryPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }, enabled = modelsReady && !working, modifier = Modifier.fillMaxWidth()) {
-                Text(if (working) "ОБРОБКА…" else "ДОДАТИ ФОТО ДЛЯ ПОШУКУ")
+            Button(onClick = { libraryPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }, enabled = modelsReady && libraryReady && !working, modifier = Modifier.fillMaxWidth()) {
+                Text(if (working) "ОБРОБКА…" else if (!libraryReady) "ВІДНОВЛЕННЯ ІНДЕКСУ…" else "ДОДАТИ ФОТО ДЛЯ ПОШУКУ")
             }
             Text("Відкривається системний Photo Picker: локальні фото та доступні хмарні джерела, зокрема Google Photos, якщо вони підключені на пристрої.", color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f), fontSize = 10.sp)
             Text("В індексі: ${indexedPhotos.size} фото · ${indexedPhotos.sumOf { it.faceCount }} облич. Вектори зберігаються локально в зашифрованій базі.", color = MaterialTheme.colorScheme.onSurface, fontSize = 11.sp)
 
             Spacer(Modifier.height(12.dp))
-            Button(onClick = { runFaceSearch() }, enabled = queryBitmap != null && !working, modifier = Modifier.fillMaxWidth()) {
-                Text(if (working) "АНАЛІЗУЮ…" else "ЗНАЙТИ СХОЖІ ОБЛИЧЧЯ")
+            Button(onClick = { runFaceSearch() }, enabled = queryBitmap != null && modelsReady && libraryReady && !working, modifier = Modifier.fillMaxWidth()) {
+                Text(if (working) "АНАЛІЗУЮ…" else if (!libraryReady) "ВІДНОВЛЕННЯ ІНДЕКСУ…" else "ЗНАЙТИ СХОЖІ ОБЛИЧЧЯ")
             }
 
             Spacer(Modifier.height(12.dp))
@@ -404,7 +414,7 @@ fun FaceSearchScreen() {
 
             comparisonReport?.let { report ->
                 Spacer(Modifier.height(8.dp))
-                Text("СХОЖІСТЬ: ${report.similarityPercent}%", color = MaterialTheme.colorScheme.primary, fontSize = 20.sp)
+                Text("КОСИНУСНА СХОЖІСТЬ: ${report.similarityPercent}/100", color = MaterialTheme.colorScheme.primary, fontSize = 20.sp)
                 Text(report.reliability, color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp)
                 Text(report.explanation, color = MaterialTheme.colorScheme.onSurface, fontSize = 11.sp)
                 report.warnings.forEach { Text("• $it", color = MaterialTheme.colorScheme.error, fontSize = 11.sp) }
@@ -438,7 +448,7 @@ fun FaceSearchScreen() {
                         AsyncImage(model = Uri.parse(hit.photo.uri), contentDescription = hit.photo.displayName, modifier = Modifier.size(64.dp).clip(RoundedCornerShape(6.dp)))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(hit.photo.displayName, color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp)
-                            Text("Обличчя #${hit.face.faceIndex} · Схожість ${(hit.similarity * 100).roundToInt().coerceIn(0, 100)}%", color = MaterialTheme.colorScheme.primary, fontSize = 12.sp)
+                            Text("Обличчя #${hit.face.faceIndex} · Косинусна схожість ${(hit.similarity * 100).roundToInt().coerceIn(0, 100)}/100", color = MaterialTheme.colorScheme.primary, fontSize = 12.sp)
                             Text(hit.photo.uri, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f), fontSize = 9.sp, maxLines = 2)
                         }
                     }

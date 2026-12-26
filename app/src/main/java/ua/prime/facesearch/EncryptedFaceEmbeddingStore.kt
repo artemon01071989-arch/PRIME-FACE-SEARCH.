@@ -1,6 +1,7 @@
 package ua.prime.facesearch
 
 import android.content.Context
+import android.system.Os
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import java.io.ByteArrayInputStream
@@ -196,9 +197,14 @@ object EncryptedFaceEmbeddingStore {
         val destination = storeFile(context)
         val temporary = File(destination.parentFile, destination.name + ".tmp")
         temporary.writeBytes(envelope)
-        if (!temporary.renameTo(destination)) {
-            destination.delete()
-            check(temporary.renameTo(destination)) { "Не вдалося атомарно зберегти зашифровану базу." }
+        // POSIX rename replaces an existing destination atomically on the same
+        // filesystem. Never delete the last valid encrypted index before the
+        // replacement is ready: a failed second rename could otherwise lose it.
+        try {
+            Os.rename(temporary.absolutePath, destination.absolutePath)
+        } catch (error: Exception) {
+            temporary.delete()
+            throw IllegalStateException("Не вдалося безпечно замінити зашифровану базу.", error)
         }
     }
 

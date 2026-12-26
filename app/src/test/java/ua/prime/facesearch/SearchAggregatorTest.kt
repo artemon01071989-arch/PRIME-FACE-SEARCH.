@@ -131,4 +131,13 @@ class SearchAggregatorTest {
         val url = SearchAggregator.buildUrl(source, "site:${source.siteDomain} public profile")
         assertTrue(url.contains("site%3Areddit.com"))
     }
+    @Test
+    fun socialDomainFilterAcceptsOnlyExactDomainAndSubdomains() {
+        assertTrue(SearchAggregator.isFromDomain("https://reddit.com/r/example", "reddit.com"))
+        assertTrue(SearchAggregator.isFromDomain("https://old.reddit.com/r/example", "reddit.com"))
+        assertTrue(!SearchAggregator.isFromDomain("https://notreddit.com/r/example", "reddit.com"))
+        assertTrue(!SearchAggregator.isFromDomain("https://example.org/", "reddit.com"))
+        assertTrue(!SearchAggregator.isFromDomain("not a url", "reddit.com"))
+    }
+
 }

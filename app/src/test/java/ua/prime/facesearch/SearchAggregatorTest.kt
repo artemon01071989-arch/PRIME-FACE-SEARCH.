@@ -115,11 +115,20 @@ class SearchAggregatorTest {
     }
 
     @Test
-    fun sourcesListContainsOnlyImplementedParsers() {
-        assertEquals(4, SearchAggregator.sources.size)
-        assertEquals(
-            setOf("DuckDuckGo", "Bing", "Bing Images", "Bing Videos"),
-            SearchAggregator.sources.map { it.name }.toSet()
-        )
+    fun sourcesListContainsWebAndPublicSocialSearchScopes() {
+        assertEquals(20, SearchAggregator.sources.size)
+        assertTrue(SearchAggregator.sources.any { it.name == "DuckDuckGo" })
+        assertTrue(SearchAggregator.sources.any { it.name == "Bing Images" })
+        assertTrue(SearchAggregator.sources.any { it.name == "Reddit · DuckDuckGo" && it.siteDomain == "reddit.com" })
+        assertTrue(SearchAggregator.sources.any { it.name == "Telegram public pages · Bing" && it.siteDomain == "t.me" })
+        assertTrue(SearchAggregator.sources.any { it.name == "Viber public pages · DuckDuckGo" && it.siteDomain == "viber.com" })
+        assertTrue(SearchAggregator.sources.all { it.parser == "DuckDuckGo" || it.parser == "Bing" || it.parser == "Bing Images" || it.parser == "Bing Videos" })
+    }
+
+    @Test
+    fun socialSearchUsesPublicSiteRestrictedQuery() {
+        val source = SearchAggregator.sources.first { it.name == "Reddit · Bing" }
+        val url = SearchAggregator.buildUrl(source, "site:${source.siteDomain} public profile")
+        assertTrue(url.contains("site%3Areddit.com"))
     }
 }

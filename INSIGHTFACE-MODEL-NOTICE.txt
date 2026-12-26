@@ -1,0 +1,25 @@
+InsightFace ArcFace MobileFaceNet model notice
+
+Model file: w600k_mbf.onnx
+Model package: buffalo_sc (InsightFace Model Zoo)
+Official distribution: https://github.com/deepinsight/insightface/releases/tag/model-zoo
+Model family: MobileFaceNet (MBF), WebFace600K / ArcFace recognition.
+
+IMPORTANT: InsightFace states that pretrained models in its Model Zoo are available
+for NON-COMMERCIAL RESEARCH PURPOSES ONLY. This restriction applies to the model
+weights, independently of the MIT license that applies to the InsightFace Python
+library source code. Do not use or redistribute this model for commercial purposes
+without obtaining the appropriate separate permission/license from the rights holder.
+
+The build downloads the official buffalo_sc.zip release asset and verifies its
+published SHA-256. It then extracts w600k_mbf.onnx and verifies the model SHA-256
+before including the model in the APK.
+
+Archive SHA-256:
+57d31b56b6ffa911c8a73cfc1707c73cab76efe7f13b675a05223bf42de47c72
+
+Model SHA-256:
+9cc6e4a75f0e2bf0b1aed94578f144d15175f357bdc05e815e5c4a02b319eb4f
+
+The application runs inference locally. This notice does not grant any additional
+rights to the pretrained model weights.

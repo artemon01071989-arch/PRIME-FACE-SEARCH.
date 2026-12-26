@@ -11,8 +11,6 @@ data class FaceModelStatus(
     val error: String? = null
 ) {
     val ready: Boolean get() = retinaFaceReady && arcFaceReady
-    @Deprecated("Use retinaFaceReady")
-    val yunetReady: Boolean get() = retinaFaceReady
 }
 
 /** Installs verified RetinaFace MobileNet and InsightFace ArcFace ONNX assets locally. */

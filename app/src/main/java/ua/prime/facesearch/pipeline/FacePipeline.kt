@@ -164,7 +164,7 @@ private class RetinaFaceDetector(env: OrtEnvironment, model: File) {
             val floatBuffer = direct.asFloatBuffer()
             floatBuffer.put(input)
             floatBuffer.rewind()
-            val tensor = OnnxTensor.createTensor(env, floatBuffer, longArrayOf(1, 3, 320, 320))
+            val tensor = OnnxTensor.createTensor(env, floatBuffer, longArrayOf(1, 3, 640, 640))
             try {
                 session.run(mapOf(inputName to tensor)).use { result ->
                     val locations = readOutput(result.get(0) as OnnxTensor)
@@ -217,7 +217,7 @@ private class RetinaFaceDetector(env: OrtEnvironment, model: File) {
     }
 
     private fun generateAnchors(): List<FloatArray> {
-        val result = ArrayList<FloatArray>(4200)
+        val result = ArrayList<FloatArray>(16800)
         val steps = intArrayOf(8, 16, 32)
         val sizes = arrayOf(intArrayOf(16, 32), intArrayOf(64, 128), intArrayOf(256, 512))
         for (level in steps.indices) {

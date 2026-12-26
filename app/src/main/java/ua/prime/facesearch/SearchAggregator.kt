@@ -4,6 +4,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.jsoup.Jsoup
@@ -19,7 +21,9 @@ object SearchAggregator {
     data class SearchSource(
         val name: String,
         val urlTemplate: String,
-        val available: Boolean = true
+        val available: Boolean = true,
+        val parser: String = name,
+        val siteDomain: String? = null
     )
 
     private val client = OkHttpClient.Builder()
@@ -29,13 +33,26 @@ object SearchAggregator {
         .followRedirects(true)
         .build()
 
-    // These are the sources for which this app currently has real HTML parsers.
-    val sources = listOf(
+    // Social entries query public DuckDuckGo/Bing indexes with site: filters.
+    private val webSources = listOf(
         SearchSource("DuckDuckGo", "https://html.duckduckgo.com/html/?q={query}"),
         SearchSource("Bing", "https://www.bing.com/search?q={query}"),
         SearchSource("Bing Images", "https://www.bing.com/images/search?q={query}"),
         SearchSource("Bing Videos", "https://www.bing.com/videos/search?q={query}")
     )
+    private val socialDomains = listOf(
+        "Reddit" to "reddit.com", "YouTube" to "youtube.com",
+        "TikTok" to "tiktok.com", "Instagram" to "instagram.com",
+        "Facebook" to "facebook.com", "LinkedIn" to "linkedin.com",
+        "Telegram public pages" to "t.me", "Viber public pages" to "viber.com"
+    )
+    val sources: List<SearchSource> = webSources + socialDomains.flatMap { (name, domain) ->
+        listOf(
+            SearchSource("$name · DuckDuckGo", "https://html.duckduckgo.com/html/?q={query}", parser = "DuckDuckGo", siteDomain = domain),
+            SearchSource("$name · Bing", "https://www.bing.com/search?q={query}", parser = "Bing", siteDomain = domain)
+        )
+    }
+    private val requestSlots = Semaphore(5)
 
     data class SearchBatch(
         val items: List<SearchResultItem>,
@@ -47,8 +64,10 @@ object SearchAggregator {
         return coroutineScope {
             sources.map { source ->
                 async(Dispatchers.IO) {
+                    requestSlots.withPermit {
                     try {
-                        val url = buildUrl(source, query)
+                        val scopedQuery = source.siteDomain?.let { "site:$it $query" } ?: query
+                        val url = buildUrl(source, scopedQuery)
                         val request = Request.Builder()
                             .url(url)
                             .header("User-Agent", "Mozilla/5.0 (Linux; Android 16) AppleWebKit/537.36 Chrome/131.0 Mobile Safari/537.36")
@@ -61,14 +80,15 @@ object SearchAggregator {
                             val html = response.body?.string()
                                 ?: throw IllegalStateException("Порожня відповідь пошукової системи.")
                             val document = Jsoup.parse(html, response.request.url.toString())
-                            val parsed = when (source.name) {
+                            val parsed = when (source.parser) {
                                 "DuckDuckGo" -> parseDuckDuckGo(document)
                                 "Bing" -> parseBing(document)
                                 "Bing Images" -> parseBingImages(document)
                                 "Bing Videos" -> parseBingVideos(document)
                                 else -> emptyList()
                             }
-                            val items = parsed.distinctBy { it.url.lowercase().trimEnd('/') }
+                            val items = parsed.map { it.copy(source = source.name) }
+                                .distinctBy { it.url.lowercase().trimEnd('/') }
                             SourceStatusUpdate(
                                 sourceName = source.name,
                                 status = if (items.isEmpty()) SourceStatus.UNAVAILABLE else SourceStatus.COMPLETED,
@@ -83,6 +103,7 @@ object SearchAggregator {
                             resultCount = 0,
                             errorMessage = e.message ?: "Помилка запиту."
                         ) to emptyList()
+                    }
                     }
                 }
             }.awaitAll().let { batches ->

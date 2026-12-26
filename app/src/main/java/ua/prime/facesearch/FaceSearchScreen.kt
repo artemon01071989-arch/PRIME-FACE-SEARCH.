@@ -93,13 +93,19 @@ fun FaceSearchScreen() {
 
     LaunchedEffect(Unit) {
         try {
-            val restored = withContext(Dispatchers.IO) {
-                EncryptedFaceEmbeddingStore.loadPhotoIndex(context.applicationContext)
+            val restoreResult = withContext(Dispatchers.IO) {
+                EncryptedFaceEmbeddingStore.loadPhotoIndex(context.applicationContext) to
+                    EncryptedFaceEmbeddingStore.countIncompatibleVectors(context.applicationContext)
             }
+            val restored = restoreResult.first
+            val incompatibleVectors = restoreResult.second
             library.addAll(restored)
             indexedPhotos = library.photos
             if (restored.isNotEmpty()) {
-                status = "Відновлено з зашифрованого сховища: ${restored.size} фото, ${restored.sumOf { it.faceCount }} облич."
+                status = "Відновлено ArcFace-індекс: ${restored.size} фото, ${restored.sumOf { it.faceCount }} облич."
+            }
+            if (incompatibleVectors > 0) {
+                status = "Пропущено $incompatibleVectors старих векторів SFace: вони несумісні з ArcFace. Повторно додайте ці фото до локальної бази."
             }
         } catch (e: Exception) {
             error = "Не вдалося відновити зашифрований індекс: ${e.message ?: "невідома помилка"}"

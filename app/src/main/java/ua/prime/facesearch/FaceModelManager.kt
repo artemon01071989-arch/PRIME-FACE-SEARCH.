@@ -6,23 +6,22 @@ import java.security.MessageDigest
 
 data class FaceModelStatus(
     val yunetReady: Boolean,
-    val sfaceReady: Boolean,
+    val arcFaceReady: Boolean,
     val totalBytes: Long,
     val error: String? = null
 ) {
-    val ready: Boolean get() = yunetReady && sfaceReady
+    val ready: Boolean get() = yunetReady && arcFaceReady
 }
 
 /**
- * Models are shipped inside the APK assets. No runtime network access or download UI.
- * The first launch copies the packaged assets into app-private storage because OpenCV
- * FaceDetectorYN / FaceRecognizerSF require filesystem paths.
+ * YuNet and InsightFace ArcFace MobileFaceNet weights are packaged as APK assets.
+ * They are copied into app-private storage and SHA-256 verified before OpenCV loads them.
  */
 object FaceModelManager {
     private data class ModelSpec(
         val assetName: String,
         val fileName: String,
-        val expectedBytes: Long,
+        val expectedBytes: Long?,
         val sha256: String
     )
 
@@ -32,22 +31,24 @@ object FaceModelManager {
         expectedBytes = 232589L,
         sha256 = "8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4"
     )
-    private val sface = ModelSpec(
-        assetName = "face_recognition_sface_2021dec_int8bq.onnx",
-        fileName = "face_recognition_sface_2021dec_int8bq.onnx",
-        expectedBytes = 10667852L,
-        sha256 = "fb143eea07838aa532d1c95df5f69899974ea0140e1fba05e94204be13ed74ee"
+    private val arcFace = ModelSpec(
+        assetName = "w600k_mbf.onnx",
+        fileName = "w600k_mbf.onnx",
+        expectedBytes = null,
+        sha256 = "9cc6e4a75f0e2bf0b1aed94578f144d15175f357bdc05e815e5c4a02b319eb4f"
     )
 
     fun status(context: Context): FaceModelStatus {
         val dir = modelDirectory(context)
-        val y = verifiedFile(File(dir, yunet.fileName), yunet)
-        val s = verifiedFile(File(dir, sface.fileName), sface)
+        val yFile = File(dir, yunet.fileName)
+        val aFile = File(dir, arcFace.fileName)
+        val y = verifiedFile(yFile, yunet)
+        val a = verifiedFile(aFile, arcFace)
         return FaceModelStatus(
             yunetReady = y,
-            sfaceReady = s,
-            totalBytes = (if (y) yunet.expectedBytes else 0L) + (if (s) sface.expectedBytes else 0L),
-            error = if (y && s) null else "Вбудовані моделі ще не скопійовані або не пройшли перевірку."
+            arcFaceReady = a,
+            totalBytes = (if (y) yFile.length() else 0L) + (if (a) aFile.length() else 0L),
+            error = if (y && a) null else "Вбудовані моделі YuNet / ArcFace ще не скопійовані або не пройшли перевірку."
         )
     }
 
@@ -58,14 +59,14 @@ object FaceModelManager {
             throw IllegalStateException("Не вдалося створити приватне сховище моделей.")
         }
         installOne(context, File(directory, yunet.fileName), yunet)
-        installOne(context, File(directory, sface.fileName), sface)
+        installOne(context, File(directory, arcFace.fileName), arcFace)
         val result = status(context)
         check(result.ready) { result.error ?: "Перевірка вбудованих моделей не пройдена." }
         return result
     }
 
     fun yunetFile(context: Context): File = File(modelDirectory(context), yunet.fileName)
-    fun sfaceFile(context: Context): File = File(modelDirectory(context), sface.fileName)
+    fun arcFaceFile(context: Context): File = File(modelDirectory(context), arcFace.fileName)
 
     private fun modelDirectory(context: Context) = File(context.filesDir, "face_models")
 
@@ -78,7 +79,7 @@ object FaceModelManager {
                 temporary.outputStream().buffered().use { output -> input.copyTo(output) }
             }
             check(verifiedFile(temporary, spec)) {
-                "Вбудована модель ${spec.fileName} пошкоджена або має неправильну контрольну суму."
+                "Вбудована модель ${spec.fileName} пошкоджена або має неправильну контрольну суму SHA-256."
             }
             if (destination.exists() && !destination.delete()) {
                 throw IllegalStateException("Не вдалося замінити файл моделі ${spec.fileName}.")
@@ -93,7 +94,7 @@ object FaceModelManager {
     }
 
     private fun verifiedFile(file: File, spec: ModelSpec): Boolean {
-        if (!file.isFile || file.length() != spec.expectedBytes) return false
+        if (!file.isFile || (spec.expectedBytes != null && file.length() != spec.expectedBytes)) return false
         val digest = MessageDigest.getInstance("SHA-256")
         file.inputStream().buffered().use { input ->
             val buffer = ByteArray(64 * 1024)

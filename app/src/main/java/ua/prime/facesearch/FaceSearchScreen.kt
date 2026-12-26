@@ -161,7 +161,13 @@ fun FaceSearchScreen() {
                 hits = emptyList()
                 comparisonReport = null
                 status = "Фото за посиланням завантажено. Натисніть «ЗНАЙТИ СХОЖІ ОБЛИЧЧЯ»."
+            } catch (e: OutOfMemoryError) {
+                // A large or unusually complex remote image must never terminate the app.
+                queryBitmap = null
+                error = "Недостатньо пам’яті для обробки цього фото. Спробуйте менше зображення (до 2048 px)."
+                status = "Завантаження скасовано через нестачу пам’яті."
             } catch (e: Exception) {
+                queryBitmap = null
                 error = e.message ?: "Не вдалося завантажити фото за посиланням."
             } finally {
                 working = false

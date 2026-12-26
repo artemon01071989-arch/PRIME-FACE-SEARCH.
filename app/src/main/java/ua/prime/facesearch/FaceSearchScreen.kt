@@ -108,18 +108,29 @@ fun FaceSearchScreen() {
     val queryPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) {
             try { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) { }
+            // Clear the previous reference immediately: a failed decode must not leave
+            // an old, invisible bitmap active behind a disabled-looking search action.
+            queryBitmap?.takeIf { it !== comparisonBitmap && !it.isRecycled }?.recycle()
+            queryBitmap = null
+            queryUri = uri
+            queryAnalysis = null
+            hits = emptyList()
+            comparisonReport = null
+            working = true
+            error = null
+            status = "Завантаження вибраного фото…"
             scope.launch {
                 try {
                     val bitmap = withContext(Dispatchers.IO) { decodeFaceBitmap(context, uri) }
-                    queryUri = uri
                     queryBitmap = bitmap
-                    queryAnalysis = null
-                    hits = emptyList()
-                    comparisonReport = null
-                    error = null
                     status = "Еталонне фото завантажено. Натисніть «ЗНАЙТИ СХОЖІ ОБЛИЧЧЯ»."
                 } catch (e: Exception) {
+                    queryUri = null
+                    queryBitmap = null
                     error = e.message ?: "Не вдалося відкрити еталонне фото."
+                    status = "Фото не завантажено. Виберіть інший файл."
+                } finally {
+                    working = false
                 }
             }
         }
@@ -154,21 +165,28 @@ fun FaceSearchScreen() {
     val comparisonPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) {
             try { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) { }
+            comparisonBitmap?.takeIf { it !== queryBitmap && !it.isRecycled }?.recycle()
+            comparisonBitmap = null
+            comparisonUri = uri
+            comparisonAnalysis = null
+            comparisonReport = null
+            working = true
+            error = null
             scope.launch {
                 try {
                     comparisonBitmap = withContext(Dispatchers.IO) { decodeFaceBitmap(context, uri) }
-                    comparisonUri = uri
-                    comparisonAnalysis = null
-                    comparisonReport = null
-                    error = null
                 } catch (e: Exception) {
+                    comparisonUri = null
+                    comparisonBitmap = null
                     error = e.message ?: "Не вдалося відкрити друге фото."
+                } finally {
+                    working = false
                 }
             }
         }
     }
 
-    val libraryPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) { uris ->
+    val libraryPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(maxItems = 200)) { uris ->
         if (uris.isNotEmpty()) {
             uris.forEach { uri ->
                 try { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) { }

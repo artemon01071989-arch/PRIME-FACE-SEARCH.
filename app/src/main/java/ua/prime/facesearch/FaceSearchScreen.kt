@@ -145,6 +145,13 @@ fun FaceSearchScreen() {
         scope.launch {
             working = true
             error = null
+            // Do not leave a previously selected photo active if the new URL fails.
+            queryBitmap = null
+            queryUri = null
+            queryAnalysis = null
+            hits = emptyList()
+            comparisonReport = null
+            status = "Завантаження фото за посиланням…"
             try {
                 val bitmap = withContext(Dispatchers.IO) { downloadFaceBitmap(submittedUrl) }
                 // Let the previous UI bitmap be reclaimed after recomposition; avoid recycling a displayed bitmap.

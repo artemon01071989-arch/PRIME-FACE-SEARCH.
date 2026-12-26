@@ -56,7 +56,7 @@ fun FaceSearchScreen() {
     val library = remember { PhotoLibrary() }
 
     var modelsReady by remember { mutableStateOf(FaceModelManager.status(context).ready) }
-    var modelMessage by remember { mutableStateOf("Перевірка та підготовка моделей YuNet / SFace…") }
+    var modelMessage by remember { mutableStateOf("Перевірка та підготовка моделей YuNet / ArcFace…") }
     var preparingModels by remember { mutableStateOf(true) }
 
     var queryUri by remember { mutableStateOf<Uri?>(null) }
@@ -82,7 +82,7 @@ fun FaceSearchScreen() {
                 FaceModelManager.installBundledModels(context.applicationContext)
             }
             modelsReady = result.ready
-            modelMessage = if (result.ready) "YuNet і SFace готові до роботи." else result.error ?: "Моделі не готові."
+            modelMessage = if (result.ready) "YuNet і ArcFace готові до роботи." else result.error ?: "Моделі не готові."
         } catch (e: Exception) {
             modelsReady = false
             modelMessage = e.message ?: "Не вдалося підготувати моделі."
@@ -356,7 +356,7 @@ fun FaceSearchScreen() {
         Column(modifier = Modifier.padding(16.dp)) {
             Text("ЛОКАЛЬНИЙ ПОШУК ОБЛИЧ", color = MaterialTheme.colorScheme.primary, fontSize = 17.sp)
             Spacer(Modifier.height(6.dp))
-            Text("Аналіз виконується на пристрої через OpenCV YuNet + SFace. Фото не надсилаються на сервер.", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp)
+            Text("Аналіз виконується на пристрої через OpenCV YuNet + ArcFace. Фото не надсилаються на сервер.", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp)
             Spacer(Modifier.height(10.dp))
             Text(if (preparingModels) "Підготовка моделей…" else modelMessage, color = if (modelsReady) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error, fontSize = 12.sp)
             if (!modelsReady && !preparingModels) {

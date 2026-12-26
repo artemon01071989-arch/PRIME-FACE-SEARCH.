@@ -3,7 +3,7 @@ package ua.prime.facesearch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Test
-import org.opencv.core.Point
+import ua.prime.facesearch.pipeline.FacePoint
 
 class LocalFaceAnalyzerTest {
     @Test
@@ -40,7 +40,7 @@ class LocalFaceAnalyzerTest {
     @Test
     fun arcFaceAlignmentIsIdentityForCanonicalLandmarks() {
         val landmarks = arrayOf(
-            Point(38.2946, 51.6963),
+            FacePoint(38.2946, 51.6963),
             Point(73.5318, 51.5014),
             Point(56.0252, 71.7366),
             Point(41.5493, 92.3655),

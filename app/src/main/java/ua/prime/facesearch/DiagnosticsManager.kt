@@ -27,14 +27,21 @@ data class DeviceDiagnostics(
  * App-level diagnostics.
  */
 data class AppDiagnostics(
-    val yunetReady: Boolean,
-    val sfaceReady: Boolean,
-    val openCvAvailable: Boolean,
+    val retinaFaceReady: Boolean,
+    val arcFaceReady: Boolean,
+    val onnxRuntimeAvailable: Boolean,
     val indexedPhotoCount: Int,
     val indexedFaceCount: Int,
     val searchSourceCount: Int,
     val errors: List<String>
-)
+) {
+    @Deprecated("Use retinaFaceReady")
+    val yunetReady: Boolean get() = retinaFaceReady
+    @Deprecated("Use arcFaceReady")
+    val sfaceReady: Boolean get() = arcFaceReady
+    @Deprecated("Use onnxRuntimeAvailable")
+    val openCvAvailable: Boolean get() = onnxRuntimeAvailable
+}
 
 /**
  * Collects real device and app diagnostics. Does not fabricate unavailable metrics.
@@ -74,13 +81,13 @@ object DiagnosticsManager {
     fun collectApp(context: Context, library: PhotoLibrary?): AppDiagnostics {
         val modelStatus = FaceModelManager.status(context)
         val errors = mutableListOf<String>()
-        if (!modelStatus.yunetReady) errors.add("YuNet модель відсутня")
-        if (!modelStatus.sfaceReady) errors.add("SFace модель відсутня")
+        if (!modelStatus.retinaFaceReady) errors.add("RetinaFace модель відсутня")
+        if (!modelStatus.arcFaceReady) errors.add("ArcFace модель відсутня")
 
         return AppDiagnostics(
-            yunetReady = modelStatus.yunetReady,
-            sfaceReady = modelStatus.sfaceReady,
-            openCvAvailable = try { org.opencv.android.OpenCVLoader.initLocal() } catch (e: Exception) { false },
+            retinaFaceReady = modelStatus.retinaFaceReady,
+            arcFaceReady = modelStatus.arcFaceReady,
+            onnxRuntimeAvailable = try { ai.onnxruntime.OrtEnvironment.getEnvironment(); true } catch (e: Exception) { false },
             indexedPhotoCount = library?.indexedPhotos()?.size ?: 0,
             indexedFaceCount = library?.photos?.sumOf { it.faceCount } ?: 0,
             searchSourceCount = SearchAggregator.sources.size,

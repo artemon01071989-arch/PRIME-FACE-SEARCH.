@@ -4,7 +4,6 @@ import android.content.Context
 import android.graphics.Bitmap
 import org.opencv.android.OpenCVLoader
 import org.opencv.android.Utils
-import org.opencv.core.Core
 import org.opencv.core.CvType
 import org.opencv.core.Mat
 import org.opencv.core.Point
@@ -88,7 +87,7 @@ object LocalFaceAnalyzer {
             for (index in 0 until facesMat.rows()) {
                 val faceBox = facesMat.row(index)
                 val aligned = Mat()
-                val affine = Mat()
+                val affine = Mat(2, 3, CvType.CV_64F)
                 val blob = Mat()
                 val output = Mat()
                 try {

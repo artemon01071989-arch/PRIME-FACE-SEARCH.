@@ -2,6 +2,7 @@ import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
+import java.util.zip.ZipFile
 
 plugins {
     id("com.android.application")
@@ -48,8 +49,8 @@ dependencies {
     testImplementation("org.json:json:20240303")
 }
 
-// Download the official OpenCV Zoo YuNet/SFace ONNX assets at build time.
-// SHA-256 checks prevent HTML/LFS pointer files from entering the APK.
+// Fetch YuNet from OpenCV Zoo and ArcFace MobileFaceNet from the official InsightFace model-zoo release.
+// Verify both the published archive checksum and the extracted ONNX model checksum before packaging.
 val downloadFaceModels by tasks.registering {
     val assetsDir = layout.projectDirectory.dir("src/main/assets")
     val modelFiles = listOf(
@@ -57,50 +58,78 @@ val downloadFaceModels by tasks.registering {
             "face_detection_yunet_2023mar.onnx",
             "https://huggingface.co/opencv/face_detection_yunet/resolve/main/face_detection_yunet_2023mar.onnx",
             "8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4"
-        ),
-        Triple(
-            "face_recognition_sface_2021dec_int8bq.onnx",
-            "https://huggingface.co/opencv/face_recognition_sface/resolve/main/face_recognition_sface_2021dec_int8bq.onnx",
-            "fb143eea07838aa532d1c95df5f69899974ea0140e1fba05e94204be13ed74ee"
         )
     )
-    outputs.files(modelFiles.map { assetsDir.file(it.first) })
+    val arcFaceArchiveUrl = "https://github.com/deepinsight/insightface/releases/download/model-zoo/buffalo_sc.zip"
+    val arcFaceArchiveSha = "57d31b56b6ffa911c8a73cfc1707c73cab76efe7f13b675a05223bf42de47c72"
+    val arcFaceModelSha = "9cc6e4a75f0e2bf0b1aed94578f144d15175f357bdc05e815e5c4a02b319eb4f"
+    outputs.files(modelFiles.map { assetsDir.file(it.first) } + assetsDir.file("w600k_mbf.onnx"))
     outputs.upToDateWhen { false }
     doLast {
         val directory = assetsDir.asFile
         check(directory.exists() || directory.mkdirs()) { "Cannot create app/src/main/assets for face models." }
+        fun sha256(file: File): String {
+            val digest = MessageDigest.getInstance("SHA-256")
+            file.inputStream().buffered().use { input ->
+                val buffer = ByteArray(64 * 1024)
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    digest.update(buffer, 0, count)
+                }
+            }
+            return digest.digest().joinToString("") { byte -> "%02x".format(byte) }
+        }
+        fun download(url: String, destination: File) {
+            val connection = URL(url).openConnection() as HttpURLConnection
+            try {
+                connection.connectTimeout = 30_000
+                connection.readTimeout = 180_000
+                connection.setRequestProperty("User-Agent", "PRIME-FACE-SEARCH-Android-Build")
+                connection.inputStream.use { input ->
+                    destination.outputStream().buffered().use { output -> input.copyTo(output) }
+                }
+            } finally {
+                connection.disconnect()
+            }
+        }
         modelFiles.forEach { (fileName, url, expectedSha) ->
             val destination = File(directory, fileName)
-            fun valid(file: File): Boolean {
-                if (!file.isFile) return false
-                val digest = MessageDigest.getInstance("SHA-256")
-                file.inputStream().buffered().use { input ->
-                    val buffer = ByteArray(64 * 1024)
-                    while (true) {
-                        val count = input.read(buffer)
-                        if (count < 0) break
-                        digest.update(buffer, 0, count)
-                    }
-                }
-                return digest.digest().joinToString("") { byte -> "%02x".format(byte) } == expectedSha
-            }
-            if (!valid(destination)) {
+            if (!destination.isFile || sha256(destination) != expectedSha) {
                 val temporary = File(directory, "$fileName.download")
                 temporary.delete()
-                val connection = URL(url).openConnection() as HttpURLConnection
-                try {
-                    connection.connectTimeout = 30_000
-                    connection.readTimeout = 120_000
-                    connection.setRequestProperty("User-Agent", "PRIME-FACE-SEARCH-Android-Build")
-                    connection.inputStream.use { input ->
-                        temporary.outputStream().buffered().use { output -> input.copyTo(output) }
-                    }
-                } finally {
-                    connection.disconnect()
+                download(url, temporary)
+                check(sha256(temporary) == expectedSha) {
+                    "Downloaded face model $fileName failed SHA-256 verification."
                 }
-                check(valid(temporary)) { "Downloaded face model $fileName failed SHA-256 verification." }
                 check(temporary.renameTo(destination)) { "Cannot install face model $fileName into assets." }
             }
+        }
+
+        val arcFaceDestination = File(directory, "w600k_mbf.onnx")
+        if (!arcFaceDestination.isFile || sha256(arcFaceDestination) != arcFaceModelSha) {
+            val archive = File(directory, "buffalo_sc.zip.download")
+            val extracted = File(directory, "w600k_mbf.onnx.download")
+            archive.delete()
+            extracted.delete()
+            download(arcFaceArchiveUrl, archive)
+            check(sha256(archive) == arcFaceArchiveSha) {
+                "InsightFace buffalo_sc archive failed SHA-256 verification."
+            }
+            ZipFile(archive).use { zip ->
+                val entry = zip.getEntry("w600k_mbf.onnx")
+                    ?: error("InsightFace buffalo_sc archive does not contain w600k_mbf.onnx.")
+                zip.getInputStream(entry).use { input ->
+                    extracted.outputStream().buffered().use { output -> input.copyTo(output) }
+                }
+            }
+            check(sha256(extracted) == arcFaceModelSha) {
+                "Extracted InsightFace ArcFace MobileFaceNet model failed SHA-256 verification."
+            }
+            check(extracted.renameTo(arcFaceDestination)) {
+                "Cannot install ArcFace MobileFaceNet model into app assets."
+            }
+            archive.delete()
         }
     }
 }

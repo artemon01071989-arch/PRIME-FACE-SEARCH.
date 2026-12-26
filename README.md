@@ -1,34 +1,31 @@
-# PRIME AI — FACE SEARCH
+# PRIME FACE SEARCH
 
-Android application workspace for the approved PRIME FACE SEARCH experience.
+Android application workspace for the PRIME FACE SEARCH experience.
 
-## Project rules
+## Project boundaries and safety
 - Keep this repository separate from `PRIME-AI-1`, `PRIME-VIDEO-AI`, and `prime-ai-remote`.
 - No paid APIs and no automatic paid usage.
-- Preserve the approved single-screen entry point while clearly labelling unfinished capabilities. Astra AI is currently a placeholder coordinator; it does not yet aggregate search results.
-- Aggregate results with source, date, and original URL.
-- Local media analysis is limited to user-provided or explicitly authorized media. Do not identify or track strangers across public cameras or the internet.
+- Local face analysis is limited to media explicitly selected or imported by the user. It does not perform identity matching against strangers, public cameras, or arbitrary social-network accounts.
+- Text search queries public web search endpoints and public indexed pages. It is not a face-recognition reverse-image search across the web.
 - Do not claim a successful APK build or device test without CI/device evidence.
 
 ## Current implementation
-- Text search opens one explicitly selected provider in the browser; multi-provider aggregation is not implemented.
-- Provider selection is explicit and highlighted in the UI.
-- Photo selection and preview use Android's system picker. Selected images are downsampled to a maximum 2,048-pixel dimension before decoding to reduce memory pressure.
-- Local YuNet detection + SFace feature extraction is wired for a user-selected photo; it runs on-device after one-time model download.
-- Models are downloaded to the app-private files directory and verified against upstream SHA-256 and exact byte length before use (YuNet 232,589 bytes; SFace INT8BQ 10,667,852 bytes).
-- SFace INT8BQ is selected for the smaller ~10.7 MB model footprint. Embeddings are created locally; they are stored only after explicit user confirmation, encrypted with AES-256-GCM and a non-exportable Android Keystore key. No photo or vector is uploaded.
-- Added explicit user-confirmed face enrollment, AES-256-GCM encrypted local embedding storage using an Android Keystore key, and Top-K cosine search only within the user's own enrolled local media.
-- Added a confirmation flow to delete the entire encrypted face vault and its Keystore key.
-- OpenCV 4.10.0 Android AAR is used with ARM ABIs limited to arm64-v8a and armeabi-v7a.
-- Public HTTPS HTML URL inspection extracts page title, meta description, canonical URL, and content type on a background thread. It does not download or inspect image/video content.
-- URL inspection accepts HTTPS on port 443 only, rejects credential-bearing, local, private, and reserved IP ranges, pins prevalidated DNS answers into the HTTP client, disables proxies and automatic redirects, and revalidates each redirect. HTML responses are capped at 2 MiB. This is defense-in-depth, not a substitute for a production security review.
-- Public URL metadata results are kept in an in-memory report list and can be exported as plain text with source URL and collection time.
+- Local face pipeline: OpenCV YuNet face detection followed by SFace feature extraction.
+- The first app launch copies bundled ONNX model assets into app-private storage and verifies exact byte length and SHA-256 before use. The app-level startup initializer and the face-search screen both report preparation failures in the UI.
+- Model assets are fetched from the pinned OpenCV Zoo Hugging Face locations during the Gradle `preBuild` task. The build fails closed if the downloaded files do not match their expected SHA-256 hashes.
+- Local face matching compares the reference photo only with photos the user explicitly imports into the encrypted local index. The index is encrypted with AES-256-GCM using an Android Keystore key.
+- The face-search screen supports a selected reference image and a direct HTTPS image URL (JPG, PNG, or WebP, up to 15 MiB). Page URLs, Google Photos share pages, and other non-direct image links are not accepted by this loader.
+- The local face search is not a global reverse-face search. Results are restricted to the user's own indexed local media.
+- Text search aggregates public HTML results from DuckDuckGo, Bing, Bing Images, and Bing Videos, plus site-filtered queries for Reddit, YouTube, TikTok, Instagram, Facebook, LinkedIn, public Telegram pages, and public Viber pages. Availability and result parsing depend on each provider's current response, rate limits, and anti-bot pages; a source can return an error or zero parsed results.
+- Search results retain their source and original URL; duplicate URLs are removed. Results are opened in the browser through the app.
+- Selected images are downsampled to a maximum 2,048-pixel dimension to reduce memory pressure.
+- OpenCV Android AAR is used with ARM ABIs limited to arm64-v8a and armeabi-v7a.
 
 ## Android baseline
-Target SDK 35; Android Gradle Plugin 8.7.3; Kotlin 2.0.21. Device validation target: Motorola moto g55 5G (Android 16).
+Target SDK 35; Android Gradle Plugin 8.7.3; Kotlin 2.0.21; Java 17; Gradle wrapper 8.9. Device validation target: Motorola moto g55 5G (Android 16).
 
 ## Model and third-party notices
-- YuNet model: OpenCV Zoo `face_detection_yunet_2023mar.onnx`, MIT; license copy: `app/src/main/assets/licenses/YUNET-LICENSE.txt`.
-- SFace model: OpenCV Zoo `face_recognition_sface_2021dec_int8bq.onnx`, Apache-2.0; license copy: `app/src/main/assets/licenses/SFACE-LICENSE.txt`.
+- YuNet model: OpenCV Zoo `face_detection_yunet_2023mar.onnx`, MIT; SHA-256: `8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4`.
+- SFace model: OpenCV Zoo `face_recognition_sface_2021dec_int8bq.onnx`, Apache-2.0; SHA-256: `fb143eea07838aa532d1c95df5f69899974ea0140e1fba05e94204be13ed74ee`.
 - OpenCV Android runtime: `org.opencv:opencv:4.10.0`, Apache-2.0.
-- Upstream model hashes are pinned in `FaceModelManager.kt`; downloads fail closed if size or SHA-256 does not match.
+- Model license copies are kept under `app/src/main/assets/licenses/`.

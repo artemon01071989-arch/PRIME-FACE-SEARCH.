@@ -40,6 +40,7 @@ object EncryptedFaceEmbeddingStore {
     private const val MAX_RECORDS = 5000
     private const val MAX_LABEL_LENGTH = 256
     private const val MAX_VECTOR_LENGTH = 512
+    private const val ARCFACE_VECTOR_LENGTH = 512
     private val aad = "PRIME_FACE_SEARCH|encrypted-face-store|v1".toByteArray(Charsets.UTF_8)
 
     fun enroll(
@@ -118,7 +119,14 @@ object EncryptedFaceEmbeddingStore {
     /** Reconstruct the face-search library from the encrypted local vault. */
     fun loadPhotoIndex(context: Context): List<IndexedPhoto> =
         loadAll(context)
+            // SFace vectors from older app versions have a different dimension and
+            // cannot be compared with ArcFace MobileFaceNet embeddings.
+            .filter { it.vector.size == ARCFACE_VECTOR_LENGTH }
             .groupBy { it.sourceDescription }
+
+    /** Number of saved vectors that must be recreated with the currently active ArcFace model. */
+    fun countIncompatibleVectors(context: Context): Int =
+        loadAll(context).count { it.vector.size != ARCFACE_VECTOR_LENGTH }
             .map { (uri, records) ->
                 val first = records.first()
                 IndexedPhoto(

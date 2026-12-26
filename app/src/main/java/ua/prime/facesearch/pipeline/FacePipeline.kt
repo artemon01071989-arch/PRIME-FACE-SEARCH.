@@ -148,6 +148,12 @@ private class RetinaFaceDetector(env: OrtEnvironment, model: File) {
             resized.getPixels(pixels, 0, resizedWidth, 0, 0, resizedWidth, resizedHeight)
             val input = FloatArray(3 * inputSize * inputSize)
             val plane = inputSize * inputSize
+            // The upstream preprocessing subtracts BGR means after zero-padding.
+            for (i in 0 until plane) {
+                input[i] = -104f
+                input[plane + i] = -117f
+                input[2 * plane + i] = -123f
+            }
             for (y in 0 until resizedHeight) {
                 for (x in 0 until resizedWidth) {
                     val color = pixels[y * resizedWidth + x]

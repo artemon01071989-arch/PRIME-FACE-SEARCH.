@@ -110,7 +110,7 @@ fun FaceSearchScreen() {
             try { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) { }
             // Clear the previous reference immediately: a failed decode must not leave
             // an old, invisible bitmap active behind a disabled-looking search action.
-            queryBitmap?.takeIf { it !== comparisonBitmap && !it.isRecycled }?.recycle()
+            // Do not recycle a bitmap while Compose may still be drawing its previous frame.
             queryBitmap = null
             queryUri = uri
             queryAnalysis = null
@@ -147,7 +147,7 @@ fun FaceSearchScreen() {
             error = null
             try {
                 val bitmap = withContext(Dispatchers.IO) { downloadFaceBitmap(submittedUrl) }
-                queryBitmap?.takeIf { it !== comparisonBitmap }?.recycle()
+                // Let the previous UI bitmap be reclaimed after recomposition; avoid recycling a displayed bitmap.
                 queryBitmap = bitmap
                 queryUri = null
                 queryAnalysis = null
@@ -165,7 +165,7 @@ fun FaceSearchScreen() {
     val comparisonPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) {
             try { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) { }
-            comparisonBitmap?.takeIf { it !== queryBitmap && !it.isRecycled }?.recycle()
+            // Do not recycle a bitmap while Compose may still be drawing its previous frame.
             comparisonBitmap = null
             comparisonUri = uri
             comparisonAnalysis = null

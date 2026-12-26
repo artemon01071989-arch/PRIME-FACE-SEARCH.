@@ -69,6 +69,7 @@ fun FaceSearchScreen() {
     var comparisonReport by remember { mutableStateOf<FaceComparisonReport?>(null) }
 
     var indexedPhotos by remember { mutableStateOf<List<IndexedPhoto>>(emptyList()) }
+    var restoringLibrary by remember { mutableStateOf(true) }
     var hits by remember { mutableStateOf<List<IndexedFaceSearchHit>>(emptyList()) }
     var working by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -102,6 +103,8 @@ fun FaceSearchScreen() {
             }
         } catch (e: Exception) {
             error = "Не вдалося відновити зашифрований індекс: ${e.message ?: "невідома помилка"}"
+        } finally {
+            restoringLibrary = false
         }
     }
 
@@ -254,6 +257,10 @@ fun FaceSearchScreen() {
     }
 
     fun runFaceSearch() {
+        if (restoringLibrary) {
+            error = "Зачекайте: відновлюється локальна база фотографій."
+            return
+        }
         val bitmap = queryBitmap
         if (bitmap == null) {
             error = "Спочатку виберіть еталонне фото."
@@ -382,14 +389,14 @@ fun FaceSearchScreen() {
 
             Spacer(Modifier.height(12.dp))
             Text("2. ЛОКАЛЬНА БАЗА ФОТО", color = MaterialTheme.colorScheme.primary, fontSize = 13.sp)
-            Button(onClick = { libraryPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }, enabled = modelsReady && !working, modifier = Modifier.fillMaxWidth()) {
-                Text(if (working) "ОБРОБКА…" else "ДОДАТИ ФОТО ДЛЯ ПОШУКУ")
+            Button(onClick = { libraryPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }, enabled = modelsReady && !working && !restoringLibrary, modifier = Modifier.fillMaxWidth()) {
+                Text(if (restoringLibrary) "ВІДНОВЛЕННЯ ІНДЕКСУ…" else if (working) "ОБРОБКА…" else "ДОДАТИ ФОТО ДЛЯ ПОШУКУ")
             }
             Text("Відкривається системний Photo Picker: локальні фото та доступні хмарні джерела, зокрема Google Photos, якщо вони підключені на пристрої.", color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f), fontSize = 10.sp)
             Text("В індексі: ${indexedPhotos.size} фото · ${indexedPhotos.sumOf { it.faceCount }} облич. Вектори зберігаються локально в зашифрованій базі.", color = MaterialTheme.colorScheme.onSurface, fontSize = 11.sp)
 
             Spacer(Modifier.height(12.dp))
-            Button(onClick = { runFaceSearch() }, enabled = queryBitmap != null && !working, modifier = Modifier.fillMaxWidth()) {
+            Button(onClick = { runFaceSearch() }, enabled = queryBitmap != null && !working && !restoringLibrary, modifier = Modifier.fillMaxWidth()) {
                 Text(if (working) "АНАЛІЗУЮ…" else "ЗНАЙТИ СХОЖІ ОБЛИЧЧЯ")
             }
 

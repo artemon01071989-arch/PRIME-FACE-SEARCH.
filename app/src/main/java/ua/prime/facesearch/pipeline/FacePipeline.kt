@@ -29,7 +29,15 @@ data class RetinaFaceDetection(
 class FacePipeline private constructor(
     private val detector: RetinaFaceDetector,
     private val recognizer: ArcFaceRecognizer
-) {
+) : AutoCloseable {
+    override fun close() {
+        try {
+            recognizer.close()
+        } finally {
+            detector.close()
+        }
+    }
+
     fun process(source: Bitmap): LocalFaceAnalysis {
         require(source.width > 0 && source.height > 0) { "Порожнє зображення." }
         val detections = detector.detect(source)
@@ -59,10 +67,13 @@ class FacePipeline private constructor(
                 "Моделі RetinaFace / ArcFace не встановлені. Спочатку підготуйте моделі."
             }
             val env = OrtEnvironment.getEnvironment()
-            return FacePipeline(
-                RetinaFaceDetector(env, detectorFile),
-                ArcFaceRecognizer(env, recognizerFile)
-            )
+            val detector = RetinaFaceDetector(env, detectorFile)
+            return try {
+                FacePipeline(detector, ArcFaceRecognizer(env, recognizerFile))
+            } catch (error: Exception) {
+                detector.close()
+                throw error
+            }
         }
 
         internal fun estimateAlignment(source: List<FacePoint>): DoubleArray {
@@ -134,7 +145,7 @@ private fun createMobileSession(env: OrtEnvironment, model: File): OrtSessionBun
     }
 }
 
-private class RetinaFaceDetector(private val env: OrtEnvironment, model: File) {
+private class RetinaFaceDetector(private val env: OrtEnvironment, model: File) : AutoCloseable {
     private val modelSession = createMobileSession(env, model)
     private val session = modelSession.session
     private val inputName = session.inputNames.first()
@@ -142,6 +153,8 @@ private class RetinaFaceDetector(private val env: OrtEnvironment, model: File) {
     private val anchors = generateAnchors()
     private val confidenceThreshold = 0.50f
     private val nmsThreshold = 0.40f
+
+    override fun close() = modelSession.close()
 
     fun detect(bitmap: Bitmap): List<RetinaFaceDetection> {
         val scale = min(inputSize.toDouble() / bitmap.width, inputSize.toDouble() / bitmap.height)
@@ -279,10 +292,12 @@ private class RetinaFaceDetector(private val env: OrtEnvironment, model: File) {
     }
 }
 
-private class ArcFaceRecognizer(private val env: OrtEnvironment, model: File) {
+private class ArcFaceRecognizer(private val env: OrtEnvironment, model: File) : AutoCloseable {
     private val modelSession = createMobileSession(env, model)
     private val session = modelSession.session
     private val inputName = session.inputNames.first()
+
+    override fun close() = modelSession.close()
 
     fun embed(source: Bitmap, landmarks: List<FacePoint>): FloatArray {
         val aligned = align(source, landmarks)

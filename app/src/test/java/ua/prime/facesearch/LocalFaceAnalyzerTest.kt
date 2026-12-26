@@ -3,6 +3,7 @@ package ua.prime.facesearch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Test
+import org.opencv.core.Point
 
 class LocalFaceAnalyzerTest {
     @Test
@@ -34,6 +35,26 @@ class LocalFaceAnalyzerTest {
         assertThrows(IllegalArgumentException::class.java) {
             LocalFaceAnalyzer.cosineSimilarity(floatArrayOf(Float.POSITIVE_INFINITY), floatArrayOf(1f))
         }
+    }
+
+    @Test
+    fun arcFaceAlignmentIsIdentityForCanonicalLandmarks() {
+        val landmarks = arrayOf(
+            Point(38.2946, 51.6963),
+            Point(73.5318, 51.5014),
+            Point(56.0252, 71.7366),
+            Point(41.5493, 92.3655),
+            Point(70.7299, 92.2041)
+        )
+
+        val transform = LocalFaceAnalyzer.estimateArcFaceTransform(landmarks)
+
+        assertEquals(1.0, transform[0], 0.0001)
+        assertEquals(0.0, transform[1], 0.0001)
+        assertEquals(0.0, transform[2], 0.01)
+        assertEquals(0.0, transform[3], 0.0001)
+        assertEquals(1.0, transform[4], 0.0001)
+        assertEquals(0.0, transform[5], 0.01)
     }
 
 }

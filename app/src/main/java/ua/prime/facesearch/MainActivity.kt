@@ -415,9 +415,9 @@ private fun HomeSection() {
         Column(modifier = Modifier.padding(16.dp)) {
             Text("PRIME FACE SEARCH", color = MaterialTheme.colorScheme.primary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
             Spacer(modifier = Modifier.height(8.dp))
-            Text("Локальний пошук облич на основі YuNet та ArcFace MobileFaceNet. Усі дані обробляються на пристрої.", color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp)
+            Text("Локальний пошук облич на основі RetinaFace та ArcFace MobileFaceNet. Усі дані обробляються на пристрої.", color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp)
             Spacer(modifier = Modifier.height(12.dp))
-            listOf("• Імпорт фотографій", "• Виявлення облич через YuNet", "• ArcFace MobileFaceNet embeddings", "• Порівняння облич", "• Реальний пошук у відкритих пошукових системах", "• Відкриття знайдених сторінок за посиланнями", "• AES-256-GCM шифрування", "• 8 тем оформлення", "• Центр діагностики").forEach {
+            listOf("• Імпорт фотографій", "• Виявлення облич через RetinaFace", "• ArcFace MobileFaceNet embeddings", "• Порівняння облич", "• Реальний пошук у відкритих пошукових системах", "• Відкриття знайдених сторінок за посиланнями", "• AES-256-GCM шифрування", "• 8 тем оформлення", "• Центр діагностики").forEach {
                 Text(it, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f), fontSize = 12.sp, modifier = Modifier.padding(vertical = 2.dp))
             }
         }
@@ -491,9 +491,9 @@ private fun ModelsSection(
 ) {
     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(16.dp)) {
-            Text("МОДЕЛІ YuNet / ArcFace", color = MaterialTheme.colorScheme.primary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            Text("МОДЕЛІ RetinaFace / ArcFace", color = MaterialTheme.colorScheme.primary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
             Spacer(modifier = Modifier.height(8.dp))
-            Text("YuNet: ${if (modelStatus.yunetReady) "✅ готова" else "❌ відсутня"}", color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp)
+            Text("RetinaFace: ${if (modelStatus.retinaFaceReady) "✅ готова" else "❌ відсутня"}", color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp)
             Text("ArcFace: ${if (modelStatus.arcFaceReady) "✅ готова" else "❌ відсутня"}", color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp)
             Text("Розмір: ${modelStatus.totalBytes / 1024 / 1024} MB", color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f), fontSize = 12.sp)
             Spacer(modifier = Modifier.height(12.dp))
@@ -769,9 +769,9 @@ private fun DiagnosticsSectionFull(
             app?.let { a ->
                 Spacer(modifier = Modifier.height(8.dp))
                 Text("ПРОГРАМА", color = MaterialTheme.colorScheme.primary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                Text("YuNet: ${if (a.yunetReady) "✅" else "❌"}", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp)
+                Text("RetinaFace: ${if (a.retinaFaceReady) "✅" else "❌"}", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp)
                 Text("ArcFace: ${if (a.arcFaceReady) "✅" else "❌"}", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp)
-                Text("OpenCV: ${if (a.openCvAvailable) "✅" else "❌"}", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp)
+                Text("ONNX Runtime: ${if (a.openCvAvailable) "✅" else "❌"}", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp)
                 Text("Проіндексовано фото: ${a.indexedPhotoCount}", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp)
                 Text("Проіндексовано облич: ${a.indexedFaceCount}", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp)
                 Text("Пошукових джерел: ${a.searchSourceCount}", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp)

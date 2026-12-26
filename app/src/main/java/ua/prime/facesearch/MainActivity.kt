@@ -34,6 +34,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -103,6 +104,25 @@ private fun PrimeFaceSearchApp() {
     var modelStatus by remember { mutableStateOf(FaceModelManager.status(context)) }
     var isDownloadingModels by remember { mutableStateOf(false) }
     var modelError by remember { mutableStateOf<String?>(null) }
+
+    // Prepare the bundled YuNet/SFace files on first app launch, not only after
+    // the user manually opens the Models section. FaceSearchScreen also verifies
+    // readiness before processing; FaceModelManager serializes installation.
+    LaunchedEffect(context.applicationContext) {
+        isDownloadingModels = true
+        modelError = null
+        try {
+            withContext(Dispatchers.IO) {
+                FaceModelManager.installBundledModels(context.applicationContext)
+            }
+            modelStatus = FaceModelManager.status(context.applicationContext)
+        } catch (e: Exception) {
+            modelStatus = FaceModelManager.status(context.applicationContext)
+            modelError = e.message ?: "Не вдалося автоматично підготувати моделі YuNet / SFace."
+        } finally {
+            isDownloadingModels = false
+        }
+    }
 
     // Search state
     var searchQuery by remember { mutableStateOf("") }

@@ -11,6 +11,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.jsoup.Jsoup
 import java.net.URLEncoder
+import java.net.URLDecoder
 import java.util.concurrent.TimeUnit
 
 /**
@@ -125,7 +126,8 @@ object SearchAggregator {
     internal fun parseDuckDuckGo(document: org.jsoup.nodes.Document): List<SearchResultItem> =
         document.select(".result").mapNotNull { result ->
             val anchor = result.selectFirst("a.result__a") ?: return@mapNotNull null
-            val url = normalizeResultUrl(anchor.attr("href")) ?: return@mapNotNull null
+            val rawHref = anchor.attr("abs:href").ifBlank { anchor.attr("href") }
+            val url = normalizeResultUrl(rawHref) ?: return@mapNotNull null
             val title = anchor.text().trim().ifBlank { return@mapNotNull null }
             val snippet = result.selectFirst(".result__snippet")?.text()?.trim()
             SearchResultItem(url, title, "DuckDuckGo", SearchResultType.PAGE, snippet = snippet)
@@ -181,11 +183,34 @@ object SearchAggregator {
         return expected.isNotEmpty() && (host == expected || host.endsWith(".$expected"))
     }
 
-    private fun normalizeResultUrl(raw: String, allowSearchHost: Boolean = false): String? {
-        val value = raw.trim()
+    private fun normalizeResultUrl(
+        raw: String,
+        allowSearchHost: Boolean = false,
+        redirectDepth: Int = 0
+    ): String? {
+        var value = raw.trim()
+        if (value.startsWith("//")) value = "https:$value"
         if (!value.startsWith("https://", true) && !value.startsWith("http://", true)) return null
         val uri = runCatching { java.net.URI(value) }.getOrNull() ?: return null
         val host = uri.host?.lowercase() ?: return null
+
+        // DuckDuckGo wraps organic result links in /l/?uddg=<encoded destination>.
+        // Unwrap the destination before filtering search-engine-owned URLs.
+        if ((host == "duckduckgo.com" || host.endsWith(".duckduckgo.com")) &&
+            uri.path == "/l/"
+        ) {
+            if (redirectDepth >= 2) return null
+            val encodedTarget = uri.rawQuery.orEmpty()
+                .split('&')
+                .firstOrNull { it.substringBefore('=').equals("uddg", ignoreCase = true) }
+                ?.substringAfter('=', missingDelimiterValue = "")
+                ?.takeIf { it.isNotBlank() }
+                ?: return null
+            val target = runCatching { URLDecoder.decode(encodedTarget, "UTF-8") }.getOrNull()
+                ?: return null
+            return normalizeResultUrl(target, allowSearchHost = false, redirectDepth = redirectDepth + 1)
+        }
+
         if (!allowSearchHost && (host == "duckduckgo.com" || host.endsWith(".duckduckgo.com") ||
             host == "bing.com" || host.endsWith(".bing.com"))) return null
         return uri.toASCIIString()

@@ -14,9 +14,9 @@ Android application workspace for the approved PRIME FACE SEARCH experience.
 - Text search opens one explicitly selected provider in the browser; multi-provider aggregation is not implemented.
 - Provider selection is explicit and highlighted in the UI.
 - Photo selection and preview use Android's system picker. Selected images are downsampled to a maximum 2,048-pixel dimension before decoding to reduce memory pressure.
-- Local YuNet detection + InsightFace ArcFace MobileFaceNet (MBF) feature extraction is wired for a user-selected photo; it runs on-device after one-time model download.
-- Models are downloaded to the app-private files directory and verified against upstream SHA-256 and exact byte length before use (YuNet 232,589 bytes; ArcFace MobileFaceNet (w600k_mbf.onnx) 10,667,852 bytes).
-- SFace INT8BQ is selected for the smaller ~10.7 MB model footprint. Embeddings are created locally; they are stored only after explicit user confirmation, encrypted with AES-256-GCM and a non-exportable Android Keystore key. No photo or vector is uploaded.
+- Local YuNet detection + InsightFace ArcFace MobileFaceNet (MBF) feature extraction is wired for a user-selected photo; it runs on-device after the verified models are copied from APK assets.
+- Models are downloaded to the app-private files directory and verified against SHA-256 before use (YuNet 232,589 bytes; ArcFace MobileFaceNet about 13.6 MB).
+- ArcFace MobileFaceNet (w600k_mbf.onnx) is the 512-dimensional InsightFace recognition model; vectors from the previous SFace model are not compatible and must be re-indexed. Embeddings are created locally; they are stored only after explicit user confirmation, encrypted with AES-256-GCM and a non-exportable Android Keystore key. No photo or vector is uploaded.
 - Added explicit user-confirmed face enrollment, AES-256-GCM encrypted local embedding storage using an Android Keystore key, and Top-K cosine search only within the user's own enrolled local media.
 - Added a confirmation flow to delete the entire encrypted face vault and its Keystore key.
 - OpenCV 4.10.0 Android AAR is used with ARM ABIs limited to arm64-v8a and armeabi-v7a.

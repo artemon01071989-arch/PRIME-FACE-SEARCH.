@@ -126,7 +126,7 @@ private fun createMobileSession(env: OrtEnvironment, model: File): OrtSession {
     }
 }
 
-private class RetinaFaceDetector(env: OrtEnvironment, model: File) {
+private class RetinaFaceDetector(private val env: OrtEnvironment, model: File) {
     private val session = createMobileSession(env, model)
     private val inputName = session.inputNames.first()
     private val inputSize = 640
@@ -270,7 +270,7 @@ private class RetinaFaceDetector(env: OrtEnvironment, model: File) {
     }
 }
 
-private class ArcFaceRecognizer(env: OrtEnvironment, model: File) {
+private class ArcFaceRecognizer(private val env: OrtEnvironment, model: File) {
     private val session = createMobileSession(env, model)
     private val inputName = session.inputNames.first()
 

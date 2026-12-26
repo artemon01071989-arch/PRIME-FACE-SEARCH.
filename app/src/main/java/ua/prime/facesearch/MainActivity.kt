@@ -34,6 +34,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -103,6 +104,23 @@ private fun PrimeFaceSearchApp() {
     var modelStatus by remember { mutableStateOf(FaceModelManager.status(context)) }
     var isDownloadingModels by remember { mutableStateOf(false) }
     var modelError by remember { mutableStateOf<String?>(null) }
+
+    // Install the ONNX assets on first app launch, not only after the user opens
+    // the Models screen. Keep the status card in sync with the private app storage.
+    LaunchedEffect(Unit) {
+        isDownloadingModels = true
+        modelError = null
+        try {
+            modelStatus = withContext(Dispatchers.IO) {
+                FaceModelManager.installBundledModels(context.applicationContext)
+            }
+        } catch (e: Exception) {
+            modelStatus = FaceModelManager.status(context)
+            modelError = e.message ?: "Не вдалося встановити вбудовані моделі RetinaFace / ArcFace."
+        } finally {
+            isDownloadingModels = false
+        }
+    }
 
     // Search state
     var searchQuery by remember { mutableStateOf("") }

@@ -127,6 +127,11 @@ fun FaceSearchScreen() {
                     val bitmap = withContext(Dispatchers.IO) { decodeFaceBitmap(context, uri) }
                     queryBitmap = bitmap
                     status = "Еталонне фото завантажено. Натисніть «ЗНАЙТИ СХОЖІ ОБЛИЧЧЯ»."
+                } catch (e: OutOfMemoryError) {
+                    queryUri = null
+                    queryBitmap = null
+                    error = "Недостатньо пам’яті для відкриття цього фото. Виберіть зображення меншого розміру."
+                    status = "Фото не завантажено."
                 } catch (e: Exception) {
                     queryUri = null
                     queryBitmap = null
@@ -235,6 +240,8 @@ fun FaceSearchScreen() {
                                 }
                             }
                             if (indexed.faces.isEmpty()) noFaces++ else if (library.add(indexed)) added++
+                        } catch (e: OutOfMemoryError) {
+                            failures += "${uri.lastPathSegment ?: "Фото"}: недостатньо пам’яті для аналізу"
                         } catch (e: Exception) {
                             failures += "${uri.lastPathSegment ?: "Фото"}: ${e.message ?: "помилка аналізу"}"
                         }
@@ -297,6 +304,9 @@ fun FaceSearchScreen() {
                     status = if (found.isEmpty()) "Облич на еталонному фото: ${analysis.faces.size}. Збігів із порогом 50% не знайдено."
                     else "Облич на еталонному фото: ${analysis.faces.size}. Унікальних збігів: ${found.size}. Показано за спаданням схожості."
                 }
+            } catch (e: OutOfMemoryError) {
+                error = "Недостатньо пам’яті для аналізу. Закрийте інші програми та спробуйте фото меншого розміру."
+                status = "Пошук зупинено без завершення аналізу."
             } catch (e: Exception) {
                 error = e.message ?: "Помилка аналізу або пошуку облич."
             } finally {
@@ -328,6 +338,8 @@ fun FaceSearchScreen() {
                 comparisonAnalysis = pair.second
                 comparisonReport = FaceComparisonReportBuilder.build(pair.first, pair.second)
                 status = "Порівняння завершено. Це алгоритмічна оцінка схожості, а не підтвердження особи."
+            } catch (e: OutOfMemoryError) {
+                error = "Недостатньо пам’яті для порівняння. Спробуйте зображення меншого розміру."
             } catch (e: Exception) {
                 error = e.message ?: "Не вдалося порівняти фото."
             } finally {

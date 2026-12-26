@@ -13,7 +13,6 @@ import ua.prime.facesearch.LocalFaceMatch
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
-import java.nio.FloatBuffer
 import kotlin.math.exp
 import kotlin.math.max
 import kotlin.math.min
@@ -130,8 +129,8 @@ private fun createMobileSession(env: OrtEnvironment, model: File): OrtSession {
 private class RetinaFaceDetector(env: OrtEnvironment, model: File) {
     private val session = createMobileSession(env, model)
     private val inputName = session.inputNames.first()
-    private val anchors = generateAnchors()
     private val inputSize = 320
+    private val anchors = generateAnchors()
     private val confidenceThreshold = 0.50f
     private val nmsThreshold = 0.40f
 

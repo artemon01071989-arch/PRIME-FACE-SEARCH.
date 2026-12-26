@@ -34,14 +34,7 @@ data class AppDiagnostics(
     val indexedFaceCount: Int,
     val searchSourceCount: Int,
     val errors: List<String>
-) {
-    @Deprecated("Use retinaFaceReady")
-    val yunetReady: Boolean get() = retinaFaceReady
-    @Deprecated("Use arcFaceReady")
-    val sfaceReady: Boolean get() = arcFaceReady
-    @Deprecated("Use onnxRuntimeAvailable")
-    val openCvAvailable: Boolean get() = onnxRuntimeAvailable
-}
+)
 
 /**
  * Collects real device and app diagnostics. Does not fabricate unavailable metrics.

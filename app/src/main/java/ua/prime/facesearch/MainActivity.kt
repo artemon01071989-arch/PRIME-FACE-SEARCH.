@@ -771,7 +771,7 @@ private fun DiagnosticsSectionFull(
                 Text("ПРОГРАМА", color = MaterialTheme.colorScheme.primary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                 Text("RetinaFace: ${if (a.retinaFaceReady) "✅" else "❌"}", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp)
                 Text("ArcFace: ${if (a.arcFaceReady) "✅" else "❌"}", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp)
-                Text("ONNX Runtime: ${if (a.openCvAvailable) "✅" else "❌"}", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp)
+                Text("ONNX Runtime: ${if (a.onnxRuntimeAvailable) "✅" else "❌"}", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp)
                 Text("Проіндексовано фото: ${a.indexedPhotoCount}", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp)
                 Text("Проіндексовано облич: ${a.indexedFaceCount}", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp)
                 Text("Пошукових джерел: ${a.searchSourceCount}", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp)

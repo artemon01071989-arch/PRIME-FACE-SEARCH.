@@ -75,6 +75,34 @@ class SearchAggregatorTest {
     }
 
     @Test
+    fun parsesDuckDuckGoWrappedResultLinks() {
+        val html = """
+            <div class="result">
+              <a class="result__a" href="https://duckduckgo.com/l/?uddg=https%3A%2F%2Fexample.org%2Fperson">Example person</a>
+            </div>
+        """.trimIndent()
+        val results = SearchAggregator.parseDuckDuckGo(
+            Jsoup.parse(html, "https://html.duckduckgo.com/html/")
+        )
+        assertEquals(1, results.size)
+        assertEquals("https://example.org/person", results.single().url)
+    }
+
+    @Test
+    fun parsesRelativeDuckDuckGoWrappedResultLinks() {
+        val html = """
+            <div class="result">
+              <a class="result__a" href="/l/?uddg=https%3A%2F%2Fexample.org%2Fprofile">Example profile</a>
+            </div>
+        """.trimIndent()
+        val results = SearchAggregator.parseDuckDuckGo(
+            Jsoup.parse(html, "https://html.duckduckgo.com/html/")
+        )
+        assertEquals(1, results.size)
+        assertEquals("https://example.org/profile", results.single().url)
+    }
+
+    @Test
     fun parsesBingPageResultsFromHtml() {
         val html = """
             <li class="b_algo">

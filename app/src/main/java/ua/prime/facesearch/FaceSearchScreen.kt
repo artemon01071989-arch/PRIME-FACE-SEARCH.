@@ -291,7 +291,7 @@ fun FaceSearchScreen() {
                         )
                     }
                     hits = found
-                    status = if (found.isEmpty()) "Облич на еталонному фото: ${analysis.faces.size}. Збігів із порогом 50% не знайдено."
+                    status = if (found.isEmpty()) "Облич на еталонному фото: ${analysis.faces.size}. Збігів із порогом косинусної схожості 0,50 не знайдено."
                     else "Облич на еталонному фото: ${analysis.faces.size}. Унікальних збігів: ${found.size}. Показано за спаданням схожості."
                 }
             } catch (e: Exception) {
@@ -414,7 +414,7 @@ fun FaceSearchScreen() {
 
             comparisonReport?.let { report ->
                 Spacer(Modifier.height(8.dp))
-                Text("СХОЖІСТЬ: ${report.similarityPercent}%", color = MaterialTheme.colorScheme.primary, fontSize = 20.sp)
+                Text("КОСИНУСНА СХОЖІСТЬ: ${report.similarityPercent}/100", color = MaterialTheme.colorScheme.primary, fontSize = 20.sp)
                 Text(report.reliability, color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp)
                 Text(report.explanation, color = MaterialTheme.colorScheme.onSurface, fontSize = 11.sp)
                 report.warnings.forEach { Text("• $it", color = MaterialTheme.colorScheme.error, fontSize = 11.sp) }
@@ -448,7 +448,7 @@ fun FaceSearchScreen() {
                         AsyncImage(model = Uri.parse(hit.photo.uri), contentDescription = hit.photo.displayName, modifier = Modifier.size(64.dp).clip(RoundedCornerShape(6.dp)))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(hit.photo.displayName, color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp)
-                            Text("Обличчя #${hit.face.faceIndex} · Схожість ${(hit.similarity * 100).roundToInt().coerceIn(0, 100)}%", color = MaterialTheme.colorScheme.primary, fontSize = 12.sp)
+                            Text("Обличчя #${hit.face.faceIndex} · Косинусна схожість ${(hit.similarity * 100).roundToInt().coerceIn(0, 100)}/100", color = MaterialTheme.colorScheme.primary, fontSize = 12.sp)
                             Text(hit.photo.uri, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f), fontSize = 9.sp, maxLines = 2)
                         }
                     }

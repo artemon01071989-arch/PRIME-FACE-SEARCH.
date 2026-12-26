@@ -15,7 +15,7 @@
 ## InsightFace ArcFace MobileFaceNet face-recognition model
 - File: `w600k_mbf.onnx`
 - Upstream: https://github.com/deepinsight/insightface/releases/tag/model-zoo (buffalo_sc package)
-- Model terms: non-commercial research use only, per InsightFace Model Zoo notice. SHA-256 is pinned in `FaceModelManager.kt`.
-- Model license: non-commercial research use only, per InsightFace Model Zoo notice. See `INSIGHTFACE-MODEL-NOTICE.txt`.
+- Model terms: non-commercial research use only, per InsightFace Model Zoo notice. See `INSIGHTFACE-MODEL-NOTICE.txt`.
+- SHA-256: `9cc6e4a75f0e2bf0b1aed94578f144d15175f357bdc05e815e5c4a02b319eb4f`.
 
-The Gradle preBuild task downloads the model weights into APK assets. At runtime, the app copies them into app-private storage and checks SHA-256 before loading. No user photo or face embedding is uploaded by this local analysis path. No user photo or face embedding is uploaded by this local analysis path.
+The Gradle preBuild task downloads the model weights into APK assets. At runtime, the app copies them into app-private storage and checks SHA-256 before loading. No user photo or face embedding is uploaded by this local analysis path.

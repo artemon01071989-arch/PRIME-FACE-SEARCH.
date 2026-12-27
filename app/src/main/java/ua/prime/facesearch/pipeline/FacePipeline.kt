@@ -151,9 +151,15 @@ private class ScrfdFaceDetector(private val env: OrtEnvironment, model: File) : 
     private val confidenceThreshold = 0.50f
     private val nmsThreshold = 0.40f
 
+    private val expectedOutputNames = listOf(
+        "score_8", "score_16", "score_32",
+        "bbox_8", "bbox_16", "bbox_32",
+        "kps_8", "kps_16", "kps_32"
+    )
+
     init {
-        check(outputNames.size == 9) {
-            "SCRFD-10G ONNX має повертати 9 виходів; отримано ${outputNames.size}."
+        check(outputNames.toSet() == expectedOutputNames.toSet()) {
+            "SCRFD-10G ONNX має повертати score/bbox/kps для stride 8, 16 і 32; отримано: ${outputNames.joinToString()}."
         }
     }
 
@@ -198,18 +204,16 @@ private class ScrfdFaceDetector(private val env: OrtEnvironment, model: File) : 
             val tensor = OnnxTensor.createTensor(env, buffer, longArrayOf(1, 3, 640, 640))
             try {
                 session.run(mapOf(inputName to tensor)).use { result ->
-                    val outputs = outputNames.indices.map { index ->
-                        readOutput(result.get(index) as OnnxTensor)
-                    }
                     val candidates = ArrayList<ScrfdDetection>()
-                    for (level in strides.indices) {
-                        val stride = strides[level]
+                    for (stride in strides) {
                         val featureWidth = inputSize / stride
                         val featureHeight = inputSize / stride
                         val count = featureWidth * featureHeight * anchorsPerCell
-                        val scores = outputs[level]
-                        val boxes = outputs[level + 3]
-                        val keypoints = outputs[level + 6]
+                        // Resolve tensors by their ONNX names. Set iteration order is not
+                        // a safe contract for mapping outputs to SCRFD feature strides.
+                        val scores = readOutput(result.get("score_$stride") as OnnxTensor)
+                        val boxes = readOutput(result.get("bbox_$stride") as OnnxTensor)
+                        val keypoints = readOutput(result.get("kps_$stride") as OnnxTensor)
                         check(scores.size == count && boxes.size == count * 4 && keypoints.size == count * 10) {
                             "SCRFD-10G: неочікувана форма виходів для stride=$stride."
                         }

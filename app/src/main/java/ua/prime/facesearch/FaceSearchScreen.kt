@@ -53,7 +53,7 @@ fun FaceSearchScreen() {
     val library = remember { PhotoLibrary() }
 
     var modelsReady by remember { mutableStateOf(FaceModelManager.status(context).ready) }
-    var modelMessage by remember { mutableStateOf("Перевірка та підготовка моделей RetinaFace / ArcFace…") }
+    var modelMessage by remember { mutableStateOf("Перевірка та підготовка моделей SCRFD-10G / AdaFace IR-50…") }
     var preparingModels by remember { mutableStateOf(true) }
 
     var queryUri by remember { mutableStateOf<Uri?>(null) }
@@ -83,7 +83,7 @@ fun FaceSearchScreen() {
                 installed
             }
             modelsReady = result.ready
-            modelMessage = if (result.ready) "RetinaFace і ArcFace готові до роботи." else result.error ?: "Моделі не готові."
+            modelMessage = if (result.ready) "SCRFD-10G та AdaFace IR-50 готові до роботи." else result.error ?: "Моделі не готові."
         } catch (e: Exception) {
             modelsReady = false
             modelMessage = e.message ?: "Не вдалося підготувати моделі."
@@ -103,10 +103,10 @@ fun FaceSearchScreen() {
             library.addAll(restored)
             indexedPhotos = library.photos
             if (restored.isNotEmpty()) {
-                status = "Відновлено ArcFace-індекс: ${restored.size} фото, ${restored.sumOf { it.faceCount }} облич."
+                status = "Відновлено індекс AdaFace:  ${restored.size} фото, ${restored.sumOf { it.faceCount }} облич."
             }
             if (incompatibleVectors > 0) {
-                status = "Пропущено $incompatibleVectors старих векторів SFace: вони несумісні з ArcFace. Повторно додайте ці фото до локальної бази."
+                status = "Пропущено $incompatibleVectors старих векторів попередньої моделі: вони несумісні з AdaFace IR-50. Повторно додайте ці фото до локальної бази."
             }
         } catch (e: Exception) {
             error = "Не вдалося відновити зашифрований індекс: ${e.message ?: "невідома помилка"}"
@@ -286,7 +286,7 @@ fun FaceSearchScreen() {
             return
         }
         if (!modelsReady) {
-            error = "Моделі RetinaFace / ArcFace ще не готові. Перевірте розділ «Моделі»."
+            error = "Моделі SCRFD-10G / AdaFace IR-50 ще не готові. Перевірте розділ «Моделі»."
             return
         }
         scope.launch {
@@ -300,7 +300,7 @@ fun FaceSearchScreen() {
                 }
                 queryAnalysis = analysis
                 if (analysis.faces.isEmpty()) {
-                    status = "RetinaFace не виявив обличчя на еталонному фото. Спробуйте чіткіше фото з видимим обличчям."
+                    status = "SCRFD-10G не виявив обличчя на еталонному фото. Спробуйте чіткіше фото з видимим обличчям."
                 } else if (library.indexedPhotos().isEmpty()) {
                     status = "Обличчя виявлено (${analysis.faces.size}), але локальний індекс порожній. Спочатку додайте фото для пошуку."
                 } else {
@@ -335,7 +335,7 @@ fun FaceSearchScreen() {
             return
         }
         if (!modelsReady) {
-            error = "Моделі RetinaFace / ArcFace ще не готові."
+            error = "Моделі SCRFD-10G / AdaFace IR-50 ще не готові."
             return
         }
         scope.launch {

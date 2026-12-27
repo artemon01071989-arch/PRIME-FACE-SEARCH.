@@ -329,9 +329,9 @@ private class ScrfdFaceDetector(private val env: OrtEnvironment, model: File) : 
 
 private class AdaFaceRecognizer(private val env: OrtEnvironment, model: File) : AutoCloseable {
     private val bundle = createMobileSession(env, model)
-    private val session = bundle.session
-    private val inputName = session.inputNames.first()
-    private val outputNames = session.outputNames.toList()
+    private val session = bundle
+    private val inputName = bundle.inputNames.first()
+    private val outputNames = bundle.outputNames.toList()
 
     init {
         check(outputNames.size == 1) {

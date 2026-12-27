@@ -38,7 +38,7 @@ object EncryptedFaceEmbeddingStore {
     private const val FILE_NAME = "face_embeddings.enc"
     private const val FILE_MAGIC = 0x50465345 // PFSE
     private const val FORMAT_VERSION = 2
-    private const val ACTIVE_MODEL_ID = "insightface-w600k-mbf-arcface-v1"
+    private const val ACTIVE_MODEL_ID = "adaface-ir50-scrfd10g-v1"
     private const val LEGACY_MODEL_ID = "legacy-unknown"
     private const val MAX_RECORDS = 5000
     private const val MAX_LABEL_LENGTH = 256

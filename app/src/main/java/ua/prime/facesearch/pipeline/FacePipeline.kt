@@ -210,17 +210,17 @@ private class ScrfdFaceDetector(private val env: OrtEnvironment, model: File) : 
                             val centerX = (cell % featureWidth) * stride.toFloat()
                             val centerY = (cell / featureWidth) * stride.toFloat()
                             val base = i * 4
-                            val x1 = ((centerX - boxes[base] * stride).toDouble() / scale).coerceIn(0.0, bitmap.width.toDouble()).toFloat()
-                            val y1 = ((centerY - boxes[base + 1] * stride).toDouble() / scale).coerceIn(0.0, bitmap.height.toDouble()).toFloat()
-                            val x2 = ((centerX + boxes[base + 2] * stride).toDouble() / scale).coerceIn(0.0, bitmap.width.toDouble()).toFloat()
-                            val y2 = ((centerY + boxes[base + 3] * stride).toDouble() / scale).coerceIn(0.0, bitmap.height.toDouble()).toFloat()
+                            val x1 = (((centerX - boxes[base] * stride).toDouble() / scale).toFloat()).coerceIn(0f, bitmap.width.toFloat())
+                            val y1 = (((centerY - boxes[base + 1] * stride).toDouble() / scale).toFloat()).coerceIn(0f, bitmap.height.toFloat())
+                            val x2 = (((centerX + boxes[base + 2] * stride).toDouble() / scale).toFloat()).coerceIn(0f, bitmap.width.toFloat())
+                            val y2 = (((centerY + boxes[base + 3] * stride).toDouble() / scale).toFloat()).coerceIn(0f, bitmap.height.toFloat())
                             if (x2 <= x1 || y2 <= y1) continue
                             val points = ArrayList<FacePoint>(5)
                             for (p in 0 until 5) {
                                 points += FacePoint(
-                                    ((centerX + keypoints[i * 10 + p * 2] * stride) / scale)
+                                    ((centerX + keypoints[i * 10 + p * 2] * stride).toDouble() / scale)
                                         .coerceIn(0.0, bitmap.width.toDouble()),
-                                    ((centerY + keypoints[i * 10 + p * 2 + 1] * stride) / scale)
+                                    ((centerY + keypoints[i * 10 + p * 2 + 1] * stride).toDouble() / scale)
                                         .coerceIn(0.0, bitmap.height.toDouble())
                                 )
                             }

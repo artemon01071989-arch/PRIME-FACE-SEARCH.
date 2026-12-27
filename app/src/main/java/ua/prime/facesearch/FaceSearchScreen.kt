@@ -9,7 +9,6 @@ import android.os.Build
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -35,7 +34,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -54,8 +52,10 @@ fun FaceSearchScreen() {
     val scope = rememberCoroutineScope()
     val library = remember { PhotoLibrary() }
 
-    var modelsReady by remember { mutableStateOf(FaceModelManager.status(context).ready) }
-    var modelMessage by remember { mutableStateOf("Перевірка та підготовка моделей RetinaFace / ArcFace…") }
+    // Do not hash ~191 MB of model files on the Compose/UI thread.
+    // Readiness is set after install + ONNX session initialization on Dispatchers.IO.
+    var modelsReady by remember { mutableStateOf(false) }
+    var modelMessage by remember { mutableStateOf("Перевірка та підготовка моделей SCRFD-10G / AdaFace IR-50…") }
     var preparingModels by remember { mutableStateOf(true) }
 
     var queryUri by remember { mutableStateOf<Uri?>(null) }
@@ -78,10 +78,14 @@ fun FaceSearchScreen() {
         preparingModels = true
         try {
             val result = withContext(Dispatchers.IO) {
-                FaceModelManager.installBundledModels(context.applicationContext)
+                val installed = FaceModelManager.installBundledModels(context.applicationContext)
+                // A checksum-valid file is not enough: open both ONNX sessions before
+                // reporting the models as ready and enabling the search controls.
+                LocalFaceAnalyzer.prepare(context.applicationContext)
+                installed
             }
             modelsReady = result.ready
-            modelMessage = if (result.ready) "RetinaFace і ArcFace готові до роботи." else result.error ?: "Моделі не готові."
+            modelMessage = if (result.ready) "SCRFD-10G та AdaFace IR-50 готові до роботи." else result.error ?: "Моделі не готові."
         } catch (e: Exception) {
             modelsReady = false
             modelMessage = e.message ?: "Не вдалося підготувати моделі."
@@ -101,10 +105,10 @@ fun FaceSearchScreen() {
             library.addAll(restored)
             indexedPhotos = library.photos
             if (restored.isNotEmpty()) {
-                status = "Відновлено ArcFace-індекс: ${restored.size} фото, ${restored.sumOf { it.faceCount }} облич."
+                status = "Відновлено індекс AdaFace:  ${restored.size} фото, ${restored.sumOf { it.faceCount }} облич."
             }
             if (incompatibleVectors > 0) {
-                status = "Пропущено $incompatibleVectors старих векторів SFace: вони несумісні з ArcFace. Повторно додайте ці фото до локальної бази."
+                status = "Пропущено $incompatibleVectors старих векторів попередньої моделі: вони несумісні з AdaFace IR-50. Повторно додайте ці фото до локальної бази."
             }
         } catch (e: Exception) {
             error = "Не вдалося відновити зашифрований індекс: ${e.message ?: "невідома помилка"}"
@@ -284,7 +288,7 @@ fun FaceSearchScreen() {
             return
         }
         if (!modelsReady) {
-            error = "Моделі RetinaFace / ArcFace ще не готові. Перевірте розділ «Моделі»."
+            error = "Моделі SCRFD-10G / AdaFace IR-50 ще не готові. Перевірте розділ «Моделі»."
             return
         }
         scope.launch {
@@ -298,7 +302,7 @@ fun FaceSearchScreen() {
                 }
                 queryAnalysis = analysis
                 if (analysis.faces.isEmpty()) {
-                    status = "RetinaFace не виявив обличчя на еталонному фото. Спробуйте чіткіше фото з видимим обличчям."
+                    status = "SCRFD-10G не виявив обличчя на еталонному фото. Спробуйте чіткіше фото з видимим обличчям."
                 } else if (library.indexedPhotos().isEmpty()) {
                     status = "Обличчя виявлено (${analysis.faces.size}), але локальний індекс порожній. Спочатку додайте фото для пошуку."
                 } else {
@@ -333,7 +337,7 @@ fun FaceSearchScreen() {
             return
         }
         if (!modelsReady) {
-            error = "Моделі RetinaFace / ArcFace ще не готові."
+            error = "Моделі SCRFD-10G / AdaFace IR-50 ще не готові."
             return
         }
         scope.launch {
@@ -366,7 +370,7 @@ fun FaceSearchScreen() {
         Column(modifier = Modifier.padding(16.dp)) {
             Text("ЛОКАЛЬНИЙ ПОШУК ОБЛИЧ", color = MaterialTheme.colorScheme.primary, fontSize = 17.sp)
             Spacer(Modifier.height(6.dp))
-            Text("Аналіз виконується на пристрої через ONNX Runtime RetinaFace + ArcFace. Фото не надсилаються на сервер.", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp)
+            Text("Аналіз виконується на пристрої через ONNX Runtime SCRFD-10G + AdaFace IR-50. Фото не надсилаються на сервер.", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp)
             Spacer(Modifier.height(10.dp))
             Text(if (preparingModels) "Підготовка моделей…" else modelMessage, color = if (modelsReady) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error, fontSize = 12.sp)
             if (!modelsReady && !preparingModels) {
@@ -374,7 +378,11 @@ fun FaceSearchScreen() {
                     scope.launch {
                         preparingModels = true
                         try {
-                            val result = withContext(Dispatchers.IO) { FaceModelManager.installBundledModels(context.applicationContext) }
+                            val result = withContext(Dispatchers.IO) {
+                                val installed = FaceModelManager.installBundledModels(context.applicationContext)
+                                LocalFaceAnalyzer.prepare(context.applicationContext)
+                                installed
+                            }
                             modelsReady = result.ready
                             modelMessage = result.error ?: "Моделі готові."
                         } catch (e: Exception) {
@@ -387,12 +395,14 @@ fun FaceSearchScreen() {
             Spacer(Modifier.height(12.dp))
             Text("1. ЕТАЛОННЕ ФОТО", color = MaterialTheme.colorScheme.primary, fontSize = 13.sp)
             Button(onClick = { queryPicker.launch(arrayOf("image/*")) }, enabled = !working, modifier = Modifier.fillMaxWidth()) { Text("ВИБРАТИ ФОТО ДЛЯ ПОШУКУ") }
-            queryBitmap?.let { bitmap ->
-                Image(
-                    bitmap = bitmap.asImageBitmap(),
-                    contentDescription = "Еталонне фото для пошуку",
+            if (queryBitmap != null || queryUri != null) {
+                AsyncImage(
+                    model = queryBitmap ?: queryUri,
+                    contentDescription = "Попередній перегляд еталонного фото",
                     contentScale = ContentScale.Fit,
-                    modifier = Modifier.size(160.dp).clip(RoundedCornerShape(8.dp))
+                    modifier = Modifier.fillMaxWidth()
+                        .height(220.dp)
+                        .clip(RoundedCornerShape(10.dp))
                 )
             }
             OutlinedTextField(
@@ -425,12 +435,14 @@ fun FaceSearchScreen() {
             Spacer(Modifier.height(12.dp))
             Text("3. ПОРІВНЯННЯ ДВОХ ФОТО", color = MaterialTheme.colorScheme.primary, fontSize = 13.sp)
             Button(onClick = { comparisonPicker.launch(arrayOf("image/*")) }, enabled = !working, modifier = Modifier.fillMaxWidth()) { Text("ВИБРАТИ ДРУГЕ ФОТО") }
-            comparisonBitmap?.let { bitmap ->
-                Image(
-                    bitmap = bitmap.asImageBitmap(),
-                    contentDescription = "Друге фото для порівняння",
+            if (comparisonBitmap != null || comparisonUri != null) {
+                AsyncImage(
+                    model = comparisonBitmap ?: comparisonUri,
+                    contentDescription = "Попередній перегляд другого фото для порівняння",
                     contentScale = ContentScale.Fit,
-                    modifier = Modifier.size(160.dp).clip(RoundedCornerShape(8.dp))
+                    modifier = Modifier.fillMaxWidth()
+                        .height(220.dp)
+                        .clip(RoundedCornerShape(10.dp))
                 )
             }
             Button(onClick = { runComparison() }, enabled = queryBitmap != null && comparisonBitmap != null && modelsReady && !working, modifier = Modifier.fillMaxWidth()) {

@@ -27,8 +27,8 @@ data class DeviceDiagnostics(
  * App-level diagnostics.
  */
 data class AppDiagnostics(
-    val retinaFaceReady: Boolean,
-    val arcFaceReady: Boolean,
+    val scrfdReady: Boolean,
+    val adaFaceReady: Boolean,
     val onnxRuntimeAvailable: Boolean,
     val indexedPhotoCount: Int,
     val indexedFaceCount: Int,
@@ -74,12 +74,12 @@ object DiagnosticsManager {
     fun collectApp(context: Context, library: PhotoLibrary?): AppDiagnostics {
         val modelStatus = FaceModelManager.status(context)
         val errors = mutableListOf<String>()
-        if (!modelStatus.retinaFaceReady) errors.add("RetinaFace модель відсутня")
-        if (!modelStatus.arcFaceReady) errors.add("ArcFace модель відсутня")
+        if (!modelStatus.scrfdReady) errors.add("SCRFD-10G модель відсутня")
+        if (!modelStatus.adaFaceReady) errors.add("AdaFace IR-50 модель відсутня")
 
         return AppDiagnostics(
-            retinaFaceReady = modelStatus.retinaFaceReady,
-            arcFaceReady = modelStatus.arcFaceReady,
+            scrfdReady = modelStatus.scrfdReady,
+            adaFaceReady = modelStatus.adaFaceReady,
             onnxRuntimeAvailable = try { ai.onnxruntime.OrtEnvironment.getEnvironment(); true } catch (e: Exception) { false },
             indexedPhotoCount = library?.indexedPhotos()?.size ?: 0,
             indexedFaceCount = library?.photos?.sumOf { it.faceCount } ?: 0,

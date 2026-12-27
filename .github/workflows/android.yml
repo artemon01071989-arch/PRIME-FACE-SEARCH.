@@ -1,5 +1,5 @@
 # CI validates app source, unit tests, and the debug APK on the repair branch.
-name: Android APK
+name: Android APK — SCRFD and AdaFace
 
 on:
   push:
@@ -11,6 +11,10 @@ on:
       - main
       - fix/ci-setup
   workflow_dispatch:
+
+concurrency:
+  group: prime-face-search-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read

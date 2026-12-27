@@ -12,8 +12,8 @@ data class IndexedFaceSearchHit(
 /**
  * Pure, testable search logic over [PhotoLibrary].
  *
- * All heavy I/O (decoding, RetinaFace, ArcFace) happens elsewhere; this object
- * only compares already-computed ArcFace embeddings.
+ * All heavy I/O (decoding, SCRFD-10G, AdaFace) happens elsewhere; this object
+ * only compares already-computed AdaFace embeddings.
  */
 object FaceSearchEngine {
 

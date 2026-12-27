@@ -2,7 +2,6 @@ import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
-import java.util.zip.ZipFile
 
 plugins {
     id("com.android.application")
@@ -58,21 +57,22 @@ dependencies {
     testImplementation("org.json:json:20240303")
 }
 
-// Fetch RetinaFace MobileNetV1-0.25 and ArcFace MobileFaceNet ONNX models; verify SHA-256 before packaging.
-// Verify both the published archive checksum and the extracted ONNX model checksum before packaging.
+// Download and checksum the SCRFD-10G detector and AdaFace IR-50 recognizer before packaging.
 val downloadFaceModels by tasks.registering {
     val assetsDir = layout.projectDirectory.dir("src/main/assets")
     val modelFiles = listOf(
         Triple(
-            "retinaface_mv1_0.25.onnx",
-            "https://github.com/yakhyo/retinaface-pytorch/releases/download/v0.0.1/retinaface_mv1_0.25.onnx",
-            "b7a7acab55e104dce6f32cdfff929bd83946da5cd869b9e2e9bdffafd1b7e4a5"
+            "det_10g.onnx",
+            "https://github.com/yakhyo/adaface-onnx/releases/download/weights/det_10g.onnx",
+            "5838f7fe053675b1c7a08b633df49e7af5495cee0493c7dcf6697200b85b5b91"
+        ),
+        Triple(
+            "adaface_ir_50.onnx",
+            "https://github.com/yakhyo/adaface-onnx/releases/download/weights/adaface_ir_50.onnx",
+            "9c0ae385d7362323c92d218de598d32e52a9130b78faac6a8a924091aca62c0b"
         )
     )
-    val arcFaceArchiveUrl = "https://github.com/deepinsight/insightface/releases/download/model-zoo/buffalo_sc.zip"
-    val arcFaceArchiveSha = "57d31b56b6ffa911c8a73cfc1707c73cab76efe7f13b675a05223bf42de47c72"
-    val arcFaceModelSha = "9cc6e4a75f0e2bf0b1aed94578f144d15175f357bdc05e815e5c4a02b319eb4f"
-    outputs.files(modelFiles.map { assetsDir.file(it.first) } + assetsDir.file("w600k_mbf.onnx"))
+    outputs.files(modelFiles.map { assetsDir.file(it.first) })
     outputs.upToDateWhen { false }
     doLast {
         val directory = assetsDir.asFile
@@ -93,7 +93,7 @@ val downloadFaceModels by tasks.registering {
             val connection = URL(url).openConnection() as HttpURLConnection
             try {
                 connection.connectTimeout = 30_000
-                connection.readTimeout = 180_000
+                connection.readTimeout = 300_000
                 connection.setRequestProperty("User-Agent", "PRIME-FACE-SEARCH-Android-Build")
                 connection.inputStream.use { input ->
                     destination.outputStream().buffered().use { output -> input.copyTo(output) }
@@ -114,35 +114,9 @@ val downloadFaceModels by tasks.registering {
                 check(temporary.renameTo(destination)) { "Cannot install face model $fileName into assets." }
             }
         }
-
-        val arcFaceDestination = File(directory, "w600k_mbf.onnx")
-        if (!arcFaceDestination.isFile || sha256(arcFaceDestination) != arcFaceModelSha) {
-            val archive = File(directory, "buffalo_sc.zip.download")
-            val extracted = File(directory, "w600k_mbf.onnx.download")
-            archive.delete()
-            extracted.delete()
-            download(arcFaceArchiveUrl, archive)
-            check(sha256(archive) == arcFaceArchiveSha) {
-                "InsightFace buffalo_sc archive failed SHA-256 verification."
-            }
-            ZipFile(archive).use { zip ->
-                val entry = zip.getEntry("w600k_mbf.onnx")
-                    ?: error("InsightFace buffalo_sc archive does not contain w600k_mbf.onnx.")
-                zip.getInputStream(entry).use { input ->
-                    extracted.outputStream().buffered().use { output -> input.copyTo(output) }
-                }
-            }
-            check(sha256(extracted) == arcFaceModelSha) {
-                "Extracted InsightFace ArcFace MobileFaceNet model failed SHA-256 verification."
-            }
-            check(extracted.renameTo(arcFaceDestination)) {
-                "Cannot install ArcFace MobileFaceNet model into app assets."
-            }
-            archive.delete()
-        }
     }
 }
 
-tasks.named("preBuild").configure {
+tasks.matching { it.name == "mergeDebugAssets" }.configureEach {
     dependsOn(downloadFaceModels)
 }

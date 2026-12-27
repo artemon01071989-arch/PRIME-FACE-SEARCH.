@@ -108,9 +108,48 @@ class FacePipeline private constructor(
 }
 
 private class OrtSessionBundle(
-    val session: OrtSession,
-    private val options: OrtSession.SessionOptions
+    private val env: OrtEnvironment,
+    private val model: File,
+    initialSession: OrtSession,
+    initialOptions: OrtSession.SessionOptions,
+    initiallyUsingNnapi: Boolean
 ) : AutoCloseable {
+    private var session = initialSession
+    private var options = initialOptions
+    private var usingNnapi = initiallyUsingNnapi
+
+    val inputNames: Set<String> get() = session.inputNames
+    val outputNames: Set<String> get() = session.outputNames
+
+    @Synchronized
+    fun run(inputs: Map<String, OnnxTensor>): OrtSession.Result {
+        if (!usingNnapi) return session.run(inputs)
+        try {
+            return session.run(inputs)
+        } catch (nnapiError: Exception) {
+            // Some devices create an NNAPI session successfully but fail only
+            // when the first inference is executed. Retry once on CPU.
+            try {
+                session.close()
+            } finally {
+                options.close()
+            }
+            val cpuOptions = OrtSession.SessionOptions()
+            try {
+                cpuOptions.setIntraOpNumThreads(2)
+                val cpuSession = env.createSession(model.absolutePath, cpuOptions)
+                session = cpuSession
+                options = cpuOptions
+                usingNnapi = false
+                return cpuSession.run(inputs)
+            } catch (cpuError: Exception) {
+                cpuOptions.close()
+                cpuError.addSuppressed(nnapiError)
+                throw IllegalStateException("ONNX inference failed on NNAPI and CPU fallback.", cpuError)
+            }
+        }
+    }
+
     override fun close() {
         try {
             session.close()
@@ -125,13 +164,15 @@ private fun createMobileSession(env: OrtEnvironment, model: File): OrtSessionBun
     try {
         nnapiOptions.setIntraOpNumThreads(2)
         nnapiOptions.addNnapi()
-        return OrtSessionBundle(env.createSession(model.absolutePath, nnapiOptions), nnapiOptions)
+        val nnapiSession = env.createSession(model.absolutePath, nnapiOptions)
+        return OrtSessionBundle(env, model, nnapiSession, nnapiOptions, true)
     } catch (nnapiError: Exception) {
         nnapiOptions.close()
         val cpuOptions = OrtSession.SessionOptions()
         try {
             cpuOptions.setIntraOpNumThreads(2)
-            return OrtSessionBundle(env.createSession(model.absolutePath, cpuOptions), cpuOptions)
+            val cpuSession = env.createSession(model.absolutePath, cpuOptions)
+            return OrtSessionBundle(env, model, cpuSession, cpuOptions, false)
         } catch (cpuError: Exception) {
             cpuOptions.close()
             cpuError.addSuppressed(nnapiError)
@@ -142,7 +183,7 @@ private fun createMobileSession(env: OrtEnvironment, model: File): OrtSessionBun
 
 private class ScrfdFaceDetector(private val env: OrtEnvironment, model: File) : AutoCloseable {
     private val bundle = createMobileSession(env, model)
-    private val session = bundle.session
+    private val session = bundle
     private val inputName = session.inputNames.first()
     private val outputNames = session.outputNames.toList()
     private val inputSize = 640

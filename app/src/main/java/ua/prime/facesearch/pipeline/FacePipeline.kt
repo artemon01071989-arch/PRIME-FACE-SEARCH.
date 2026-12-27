@@ -151,42 +151,34 @@ private class RetinaFaceDetector(private val env: OrtEnvironment, model: File) :
     private val inputName = session.inputNames.first()
     private val inputSize = 640
     private val anchors = generateAnchors()
-    private val confidenceThreshold = 0.50f
+    private val confidenceThreshold = 0.35f
     private val nmsThreshold = 0.40f
 
     override fun close() = modelSession.close()
 
     fun detect(bitmap: Bitmap): List<RetinaFaceDetection> {
-        val scale = min(inputSize.toDouble() / bitmap.width, inputSize.toDouble() / bitmap.height)
-        val resizedWidth = (bitmap.width * scale).toInt().coerceAtLeast(1)
-        val resizedHeight = (bitmap.height * scale).toInt().coerceAtLeast(1)
-        val scaleX = resizedWidth.toDouble() / bitmap.width
-        val scaleY = resizedHeight.toDouble() / bitmap.height
-        val resized = if (resizedWidth != bitmap.width || resizedHeight != bitmap.height) {
-            Bitmap.createScaledBitmap(bitmap, resizedWidth, resizedHeight, true)
-        } else bitmap
+        // This ONNX export has a fixed [1, 3, 640, 640] input. Match the
+        // upstream inference preprocessing: resize the complete image to the
+        // model canvas, then subtract BGR means. Letterboxing changes the
+        // feature geometry relative to the model's trained anchor grid.
+        val resizedWidth = inputSize
+        val resizedHeight = inputSize
+        val scaleX = inputSize.toDouble() / bitmap.width
+        val scaleY = inputSize.toDouble() / bitmap.height
+        val resized = Bitmap.createScaledBitmap(bitmap, inputSize, inputSize, true)
         try {
-            val pixels = IntArray(resizedWidth * resizedHeight)
-            resized.getPixels(pixels, 0, resizedWidth, 0, 0, resizedWidth, resizedHeight)
+            val pixels = IntArray(inputSize * inputSize)
+            resized.getPixels(pixels, 0, inputSize, 0, 0, inputSize, inputSize)
             val input = FloatArray(3 * inputSize * inputSize)
             val plane = inputSize * inputSize
-            // The upstream preprocessing subtracts BGR means after zero-padding.
-            for (i in 0 until plane) {
-                input[i] = -104f
-                input[plane + i] = -117f
-                input[2 * plane + i] = -123f
-            }
-            for (y in 0 until resizedHeight) {
-                for (x in 0 until resizedWidth) {
-                    val color = pixels[y * resizedWidth + x]
-                    val offset = y * inputSize + x
-                    val red = (color shr 16) and 0xff
-                    val green = (color shr 8) and 0xff
-                    val blue = color and 0xff
-                    input[offset] = blue - 104f
-                    input[plane + offset] = green - 117f
-                    input[2 * plane + offset] = red - 123f
-                }
+            for (i in pixels.indices) {
+                val color = pixels[i]
+                val red = (color shr 16) and 0xff
+                val green = (color shr 8) and 0xff
+                val blue = color and 0xff
+                input[i] = blue - 104f
+                input[plane + i] = green - 117f
+                input[2 * plane + i] = red - 123f
             }
             val direct = ByteBuffer.allocateDirect(input.size * 4).order(ByteOrder.nativeOrder())
             val floatBuffer = direct.asFloatBuffer()

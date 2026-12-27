@@ -11,6 +11,9 @@ data class FaceModelStatus(
     val error: String? = null
 ) {
     val ready: Boolean get() = scrfdReady && adaFaceReady
+    // Compatibility aliases for diagnostics and older UI consumers.
+    val retinaFaceReady: Boolean get() = scrfdReady
+    val arcFaceReady: Boolean get() = adaFaceReady
 }
 
 /** Installs the verified SCRFD-10G detector and AdaFace IR-50 recognizer locally. */

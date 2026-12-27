@@ -78,7 +78,11 @@ fun FaceSearchScreen() {
         preparingModels = true
         try {
             val result = withContext(Dispatchers.IO) {
-                FaceModelManager.installBundledModels(context.applicationContext)
+                val installed = FaceModelManager.installBundledModels(context.applicationContext)
+                // A checksum-valid file is not enough: open both ONNX sessions before
+                // reporting the models as ready and enabling the search controls.
+                LocalFaceAnalyzer.prepare(context.applicationContext)
+                installed
             }
             modelsReady = result.ready
             modelMessage = if (result.ready) "RetinaFace і ArcFace готові до роботи." else result.error ?: "Моделі не готові."
@@ -374,7 +378,11 @@ fun FaceSearchScreen() {
                     scope.launch {
                         preparingModels = true
                         try {
-                            val result = withContext(Dispatchers.IO) { FaceModelManager.installBundledModels(context.applicationContext) }
+                            val result = withContext(Dispatchers.IO) {
+                                val installed = FaceModelManager.installBundledModels(context.applicationContext)
+                                LocalFaceAnalyzer.prepare(context.applicationContext)
+                                installed
+                            }
                             modelsReady = result.ready
                             modelMessage = result.error ?: "Моделі готові."
                         } catch (e: Exception) {

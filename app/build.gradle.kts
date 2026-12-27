@@ -117,6 +117,6 @@ val downloadFaceModels by tasks.registering {
     }
 }
 
-tasks.named("mergeDebugAssets").configure {
+tasks.matching { it.name == "mergeDebugAssets" }.configureEach {
     dependsOn(downloadFaceModels)
 }

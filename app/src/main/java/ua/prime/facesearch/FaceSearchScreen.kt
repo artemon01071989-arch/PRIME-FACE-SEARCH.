@@ -9,7 +9,6 @@ import android.os.Build
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -35,7 +34,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -395,12 +393,14 @@ fun FaceSearchScreen() {
             Spacer(Modifier.height(12.dp))
             Text("1. ЕТАЛОННЕ ФОТО", color = MaterialTheme.colorScheme.primary, fontSize = 13.sp)
             Button(onClick = { queryPicker.launch(arrayOf("image/*")) }, enabled = !working, modifier = Modifier.fillMaxWidth()) { Text("ВИБРАТИ ФОТО ДЛЯ ПОШУКУ") }
-            queryBitmap?.let { bitmap ->
-                Image(
-                    bitmap = bitmap.asImageBitmap(),
-                    contentDescription = "Еталонне фото для пошуку",
+            if (queryBitmap != null || queryUri != null) {
+                AsyncImage(
+                    model = queryBitmap ?: queryUri,
+                    contentDescription = "Попередній перегляд еталонного фото",
                     contentScale = ContentScale.Fit,
-                    modifier = Modifier.size(160.dp).clip(RoundedCornerShape(8.dp))
+                    modifier = Modifier.fillMaxWidth()
+                        .height(220.dp)
+                        .clip(RoundedCornerShape(10.dp))
                 )
             }
             OutlinedTextField(
@@ -433,12 +433,14 @@ fun FaceSearchScreen() {
             Spacer(Modifier.height(12.dp))
             Text("3. ПОРІВНЯННЯ ДВОХ ФОТО", color = MaterialTheme.colorScheme.primary, fontSize = 13.sp)
             Button(onClick = { comparisonPicker.launch(arrayOf("image/*")) }, enabled = !working, modifier = Modifier.fillMaxWidth()) { Text("ВИБРАТИ ДРУГЕ ФОТО") }
-            comparisonBitmap?.let { bitmap ->
-                Image(
-                    bitmap = bitmap.asImageBitmap(),
-                    contentDescription = "Друге фото для порівняння",
+            if (comparisonBitmap != null || comparisonUri != null) {
+                AsyncImage(
+                    model = comparisonBitmap ?: comparisonUri,
+                    contentDescription = "Попередній перегляд другого фото для порівняння",
                     contentScale = ContentScale.Fit,
-                    modifier = Modifier.size(160.dp).clip(RoundedCornerShape(8.dp))
+                    modifier = Modifier.fillMaxWidth()
+                        .height(220.dp)
+                        .clip(RoundedCornerShape(10.dp))
                 )
             }
             Button(onClick = { runComparison() }, enabled = queryBitmap != null && comparisonBitmap != null && modelsReady && !working, modifier = Modifier.fillMaxWidth()) {

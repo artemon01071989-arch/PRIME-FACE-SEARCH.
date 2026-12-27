@@ -135,15 +135,21 @@ private class OrtSessionBundle(
                 options.close()
             }
             val cpuOptions = OrtSession.SessionOptions()
+            var cpuSession: OrtSession? = null
             try {
                 cpuOptions.setIntraOpNumThreads(2)
-                val cpuSession = env.createSession(model.absolutePath, cpuOptions)
+                cpuSession = env.createSession(model.absolutePath, cpuOptions)
+                val result = cpuSession.run(inputs)
                 session = cpuSession
                 options = cpuOptions
                 usingNnapi = false
-                return cpuSession.run(inputs)
+                return result
             } catch (cpuError: Exception) {
-                cpuOptions.close()
+                try {
+                    cpuSession?.close()
+                } finally {
+                    cpuOptions.close()
+                }
                 cpuError.addSuppressed(nnapiError)
                 throw IllegalStateException("ONNX inference failed on NNAPI and CPU fallback.", cpuError)
             }

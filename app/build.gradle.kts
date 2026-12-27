@@ -2,7 +2,6 @@ import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
-import java.util.zip.ZipFile
 
 plugins {
     id("com.android.application")
@@ -118,6 +117,6 @@ val downloadFaceModels by tasks.registering {
     }
 }
 
-tasks.named("preBuild").configure {
+tasks.named("mergeDebugAssets").configure {
     dependsOn(downloadFaceModels)
 }

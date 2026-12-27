@@ -1,29 +1,11 @@
-RetinaFace MobileNetV1-0.25 ONNX model
+# SCRFD-10G model notice
 
-Upstream project: https://github.com/yakhyo/retinaface-pytorch
-Release asset: retinaface_mv1_0.25.onnx (v0.0.1)
-SHA-256: b7a7acab55e104dce6f32cdfff929bd83946da5cd869b9e2e9bdffafd1b7e4a5
+Model file: `det_10g.onnx`
 
-The upstream repository is distributed under the MIT License. The model is trained on the WIDER FACE dataset. This notice records the model's upstream provenance; it does not imply that model accuracy or performance has been independently validated on every device.
+Publisher: https://github.com/yakhyo/adaface-onnx/releases/tag/weights
 
-MIT License
+Detector architecture: SCRFD-10G, ONNX export.
 
-Copyright (c) 2024 Yakhyokhuja Valikhujaev
+SHA-256: `5838f7fe053675b1c7a08b633df49e7af5495cee0493c7dcf6697200b85b5b91`
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
+The exporter repository code is MIT-licensed. Pretrained model rights should be checked separately before redistribution or commercial use.

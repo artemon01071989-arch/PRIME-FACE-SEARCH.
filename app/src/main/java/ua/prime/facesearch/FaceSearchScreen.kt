@@ -368,7 +368,7 @@ fun FaceSearchScreen() {
         Column(modifier = Modifier.padding(16.dp)) {
             Text("ЛОКАЛЬНИЙ ПОШУК ОБЛИЧ", color = MaterialTheme.colorScheme.primary, fontSize = 17.sp)
             Spacer(Modifier.height(6.dp))
-            Text("Аналіз виконується на пристрої через ONNX Runtime RetinaFace + ArcFace. Фото не надсилаються на сервер.", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp)
+            Text("Аналіз виконується на пристрої через ONNX Runtime SCRFD-10G + AdaFace IR-50. Фото не надсилаються на сервер.", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp)
             Spacer(Modifier.height(10.dp))
             Text(if (preparingModels) "Підготовка моделей…" else modelMessage, color = if (modelsReady) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error, fontSize = 12.sp)
             if (!modelsReady && !preparingModels) {

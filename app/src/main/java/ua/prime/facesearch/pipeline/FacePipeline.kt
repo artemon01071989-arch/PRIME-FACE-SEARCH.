@@ -190,8 +190,8 @@ private fun createMobileSession(env: OrtEnvironment, model: File): OrtSessionBun
 private class ScrfdFaceDetector(private val env: OrtEnvironment, model: File) : AutoCloseable {
     private val bundle = createMobileSession(env, model)
     private val session = bundle
-    private val inputName = session.inputNames.first()
-    private val outputNames = session.outputNames.toList()
+    private val inputName = bundle.inputNames.first()
+    private val outputNames = bundle.outputNames.toList()
     private val inputSize = 640
     private val strides = intArrayOf(8, 16, 32)
     private val anchorsPerCell = 2

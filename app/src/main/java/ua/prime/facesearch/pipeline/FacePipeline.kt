@@ -15,7 +15,6 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.max
 import kotlin.math.min
-import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
 data class FacePoint(val x: Double, val y: Double)
@@ -161,9 +160,20 @@ private class ScrfdFaceDetector(private val env: OrtEnvironment, model: File) : 
     override fun close() = bundle.close()
 
     fun detect(bitmap: Bitmap): List<ScrfdDetection> {
-        val scale = min(inputSize.toDouble() / bitmap.width, inputSize.toDouble() / bitmap.height)
-        val resizedWidth = (bitmap.width * scale).roundToInt().coerceIn(1, inputSize)
-        val resizedHeight = (bitmap.height * scale).roundToInt().coerceIn(1, inputSize)
+        // Match the reference SCRFD preprocessing: preserve aspect ratio, truncate
+        // the resized dimensions, then derive the inverse scale from resized height.
+        val imageRatio = bitmap.height.toDouble() / bitmap.width.toDouble()
+        val modelRatio = 1.0
+        val resizedWidth: Int
+        val resizedHeight: Int
+        if (imageRatio > modelRatio) {
+            resizedHeight = inputSize
+            resizedWidth = (resizedHeight / imageRatio).toInt().coerceIn(1, inputSize)
+        } else {
+            resizedWidth = inputSize
+            resizedHeight = (resizedWidth * imageRatio).toInt().coerceIn(1, inputSize)
+        }
+        val scale = resizedHeight.toDouble() / bitmap.height.toDouble()
         val resized = Bitmap.createScaledBitmap(bitmap, resizedWidth, resizedHeight, true)
         val padded = Bitmap.createBitmap(inputSize, inputSize, Bitmap.Config.ARGB_8888)
         try {
@@ -257,9 +267,11 @@ private class ScrfdFaceDetector(private val env: OrtEnvironment, model: File) : 
         val y1 = max(a.y1, b.y1)
         val x2 = min(a.x2, b.x2)
         val y2 = min(a.y2, b.y2)
-        val intersection = max(0f, x2 - x1) * max(0f, y2 - y1)
-        val areaA = (a.x2 - a.x1) * (a.y2 - a.y1)
-        val areaB = (b.x2 - b.x1) * (b.y2 - b.y1)
+        // SCRFD reference NMS uses inclusive pixel extents (+1) for both
+        // intersection and box areas.
+        val intersection = max(0f, x2 - x1 + 1f) * max(0f, y2 - y1 + 1f)
+        val areaA = (a.x2 - a.x1 + 1f) * (a.y2 - a.y1 + 1f)
+        val areaB = (b.x2 - b.x1 + 1f) * (b.y2 - b.y1 + 1f)
         return intersection / (areaA + areaB - intersection).coerceAtLeast(1e-6f)
     }
 }
@@ -268,6 +280,13 @@ private class AdaFaceRecognizer(private val env: OrtEnvironment, model: File) : 
     private val bundle = createMobileSession(env, model)
     private val session = bundle.session
     private val inputName = session.inputNames.first()
+    private val outputNames = session.outputNames.toList()
+
+    init {
+        check(outputNames.size == 1) {
+            "AdaFace IR-50 ONNX має повертати один embedding-вихід; отримано ${outputNames.size}."
+        }
+    }
 
     override fun close() = bundle.close()
 
@@ -295,7 +314,7 @@ private class AdaFaceRecognizer(private val env: OrtEnvironment, model: File) : 
             val tensor = OnnxTensor.createTensor(env, buffer, longArrayOf(1, 3, 112, 112))
             try {
                 session.run(mapOf(inputName to tensor)).use { result ->
-                    val output = result.get(0) as OnnxTensor
+                    val output = result.get(outputNames.single()) as OnnxTensor
                     val values = output.floatBuffer ?: error("AdaFace повернув нечисловий вихід.")
                     val embedding = FloatArray(values.remaining())
                     values.get(embedding)

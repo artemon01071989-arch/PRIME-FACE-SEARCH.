@@ -52,7 +52,9 @@ fun FaceSearchScreen() {
     val scope = rememberCoroutineScope()
     val library = remember { PhotoLibrary() }
 
-    var modelsReady by remember { mutableStateOf(FaceModelManager.status(context).ready) }
+    // Do not hash ~191 MB of model files on the Compose/UI thread.
+    // Readiness is set after install + ONNX session initialization on Dispatchers.IO.
+    var modelsReady by remember { mutableStateOf(false) }
     var modelMessage by remember { mutableStateOf("Перевірка та підготовка моделей SCRFD-10G / AdaFace IR-50…") }
     var preparingModels by remember { mutableStateOf(true) }
 

@@ -50,6 +50,7 @@ private data class InternetFaceMatch(
     val imageUrl: String,
     val pageUrl: String?,
     val title: String,
+    val preview: Bitmap,
     val similarity: Double,
     val faceCount: Int
 )
@@ -377,10 +378,22 @@ fun FaceSearchScreen() {
                                             LocalFaceAnalyzer.cosineSimilarity(sourceFace.embedding, foundFace.embedding)
                                         }
                                     }
+                                    val scale = minOf(1.0, 320.0 / maxOf(bitmap.width, bitmap.height))
+                                    val preview = if (scale < 1.0) {
+                                        Bitmap.createScaledBitmap(
+                                            bitmap,
+                                            (bitmap.width * scale).toInt().coerceAtLeast(1),
+                                            (bitmap.height * scale).toInt().coerceAtLeast(1),
+                                            true
+                                        )
+                                    } else {
+                                        bitmap.copy(Bitmap.Config.RGB_565, false)
+                                    }
                                     InternetFaceMatch(
                                         imageUrl = candidate.url,
                                         pageUrl = candidate.snippet?.takeIf { it.startsWith("https://", true) },
                                         title = candidate.title,
+                                        preview = preview,
                                         similarity = best.coerceIn(-1.0, 1.0),
                                         faceCount = foundFaces.size
                                     )
@@ -546,12 +559,12 @@ fun FaceSearchScreen() {
                             .onFailure { error = "Не вдалося відкрити джерело: ${it.message}" }
                     }.padding(vertical = 6.dp)) {
                         AsyncImage(
-                            model = item.imageUrl,
+                            model = item.preview,
                             contentDescription = "Знайдене публічне зображення",
                             contentScale = ContentScale.Crop,
                             modifier = Modifier.fillMaxWidth().height(150.dp).clip(RoundedCornerShape(8.dp))
                         )
-                        Text("${index + 1}. Схожість: ${(item.similarity * 100).roundToInt().coerceIn(0, 100)}% · облич: ${item.faceCount}", color = MaterialTheme.colorScheme.primary, fontSize = 12.sp)
+                        Text("${index + 1}. Косинусна схожість: ${"%.3f".format(item.similarity)} · облич: ${item.faceCount}", color = MaterialTheme.colorScheme.primary, fontSize = 12.sp)
                         Text(item.title, color = MaterialTheme.colorScheme.onSurface, fontSize = 11.sp, maxLines = 2)
                         Text(item.pageUrl ?: item.imageUrl, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f), fontSize = 9.sp, maxLines = 2)
                     }

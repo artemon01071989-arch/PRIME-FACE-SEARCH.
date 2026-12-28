@@ -31,9 +31,9 @@ jobs:
         uses: actions/checkout@v4
 
       # Restore only model assets. The Gradle task still validates each file's SHA-256.
-      - name: Cache verified face models
+      - name: Restore verified face models cache
         id: cache-face-models
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: app/src/main/assets/*.onnx
           key: face-models-v1-${{ runner.os }}-${{ hashFiles('app/build.gradle.kts') }}
@@ -54,6 +54,18 @@ jobs:
           java -version
           chmod +x ./gradlew
           ./gradlew --version
+
+      # Download missing models and strictly validate both SHA-256 values before any build.
+      - name: Prepare and verify face models
+        run: ./gradlew --no-daemon :app:downloadFaceModels --stacktrace
+
+      # Save immediately after verification, so later test/build failures do not lose the cache.
+      - name: Save verified face models cache
+        if: steps.cache-face-models.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: app/src/main/assets/*.onnx
+          key: face-models-v1-${{ runner.os }}-${{ hashFiles('app/build.gradle.kts') }}
 
       - name: Clean project
         run: ./gradlew --no-daemon clean

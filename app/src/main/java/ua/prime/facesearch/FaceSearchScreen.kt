@@ -649,7 +649,7 @@ fun FaceSearchScreen() {
             Spacer(Modifier.height(10.dp))
             Text("4. ДОДАТКОВИЙ ПОШУК ЧЕРЕЗ TERMSEARCH", color = MaterialTheme.colorScheme.primary, fontSize = 13.sp)
             Text(
-                "Підключення до окремого TermSearch у Termux на цьому телефоні. Запит надсилається лише на localhost; результати — вебсторінки, а не біометричні збіги облич.",
+                "Спочатку в Termux виконайте: pkg install nodejs-lts && npm install -g termsearch && termsearch start. Потім PRIME підключиться до localhost. Результати — вебсторінки, а не біометричні збіги облич.",
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
                 fontSize = 10.sp
             )

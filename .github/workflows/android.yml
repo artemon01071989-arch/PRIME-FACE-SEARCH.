@@ -15,6 +15,7 @@ on:
     branches:
       - main
       - fix/ci-setup
+      - fix/runtime-model-inference-self-test
   workflow_dispatch:
 
 concurrency:

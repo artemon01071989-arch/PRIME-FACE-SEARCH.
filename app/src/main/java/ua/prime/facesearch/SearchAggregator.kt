@@ -205,8 +205,7 @@ object SearchAggregator {
     internal fun parseGoogleImages(document: org.jsoup.nodes.Document): List<SearchResultItem> =
         document.select("a[href*='imgurl=']").mapNotNull { anchor ->
             val rawHref = anchor.attr("href")
-            val query = runCatching { java.net.URI(rawHref, true).rawQuery }.getOrNull()
-                ?: rawHref.substringAfter('?', missingDelimiterValue = "")
+            val query = rawHref.substringAfter('?', missingDelimiterValue = "")
             if (query.isBlank()) return@mapNotNull null
             fun parameter(name: String): String? = query.split('&').firstOrNull {
                 it.substringBefore('=').equals(name, ignoreCase = true)

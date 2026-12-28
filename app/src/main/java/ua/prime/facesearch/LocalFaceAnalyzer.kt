@@ -29,18 +29,40 @@ data class LocalFaceAnalysis(
 object LocalFaceAnalyzer {
     @Volatile private var pipeline: FacePipeline? = null
 
-    /** Open both ONNX sessions before enabling face-search actions. */
+    /**
+     * Create sessions and run a real inference probe on both networks before
+     * enabling search. ONNX session creation by itself can succeed even when
+     * the first NNAPI inference later fails on a particular phone.
+     */
     fun prepare(context: Context) {
         pipeline ?: synchronized(this) {
-            pipeline ?: FacePipeline.create(context.applicationContext).also { pipeline = it }
+            pipeline ?: createVerifiedPipeline(context.applicationContext).also { pipeline = it }
         }
     }
 
     fun analyze(context: Context, source: Bitmap): LocalFaceAnalysis {
         val active = pipeline ?: synchronized(this) {
-            pipeline ?: FacePipeline.create(context.applicationContext).also { pipeline = it }
+            pipeline ?: createVerifiedPipeline(context.applicationContext).also { pipeline = it }
         }
         return active.process(source)
+    }
+
+    private fun createVerifiedPipeline(context: Context): FacePipeline {
+        val candidate = FacePipeline.create(context)
+        try {
+            candidate.verifyInference()
+            return candidate
+        } catch (error: Exception) {
+            runCatching { candidate.close() }
+            throw IllegalStateException(
+                "Самоперевірка моделей не пройшла. SCRFD/AdaFace не готові до пошуку: " +
+                    (error.message ?: error.javaClass.simpleName),
+                error
+            )
+        } catch (error: Error) {
+            runCatching { candidate.close() }
+            throw error
+        }
     }
 
     internal fun estimateArcFaceTransform(source: Array<FacePoint>): DoubleArray =

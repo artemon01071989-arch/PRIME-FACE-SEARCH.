@@ -24,12 +24,20 @@ data class FaceComparisonReport(
 object FaceComparisonReportBuilder {
 
     fun build(analysis1: LocalFaceAnalysis?, analysis2: LocalFaceAnalysis?): FaceComparisonReport {
-        val face1 = analysis1?.faces?.firstOrNull()?.let { lf ->
-        IndexedFace(lf.index, lf.x, lf.y, lf.width, lf.height, lf.confidence, lf.embedding)
-    }
-    val face2 = analysis2?.faces?.firstOrNull()?.let { lf ->
-        IndexedFace(lf.index, lf.x, lf.y, lf.width, lf.height, lf.confidence, lf.embedding)
-    }
+        // Group photos may contain several faces. Compare every detected pair and
+        // report the strongest pair instead of silently comparing only list item 0.
+        val facePairs = (analysis1?.faces.orEmpty()).flatMap { first ->
+            analysis2?.faces.orEmpty().map { second -> first to second }
+        }
+        val bestPair = facePairs.maxByOrNull { (first, second) ->
+            LocalFaceAnalyzer.cosineSimilarity(first.embedding, second.embedding)
+        }
+        val face1 = bestPair?.first?.let { lf ->
+            IndexedFace(lf.index, lf.x, lf.y, lf.width, lf.height, lf.confidence, lf.embedding)
+        }
+        val face2 = bestPair?.second?.let { lf ->
+            IndexedFace(lf.index, lf.x, lf.y, lf.width, lf.height, lf.confidence, lf.embedding)
+        }
         val detected1 = face1 != null
         val detected2 = face2 != null
 
@@ -41,8 +49,9 @@ object FaceComparisonReportBuilder {
         if (!detected2) warnings.add("Обличчя на фото 2 не виявлено.")
         if (quality1 < 40) warnings.add("Низька якість фото 1 (чіткість/розмір).")
         if (quality2 < 40) warnings.add("Низька якість фото 2 (чіткість/розмір).")
-        if (analysis1 != null && analysis1.faces.size > 1) warnings.add("На фото 1 виявлено кілька облич — використано перше.")
-        if (analysis2 != null && analysis2.faces.size > 1) warnings.add("На фото 2 виявлено кілька облич — використано перше.")
+        if (analysis1 != null && analysis1.faces.size > 1) warnings.add("На фото 1 виявлено кілька облич — вибрано найкращу пару для порівняння.")
+        if (analysis2 != null && analysis2.faces.size > 1) warnings.add("На фото 2 виявлено кілька облич — вибрано найкращу пару для порівняння.")
+        if (analysis1 != null && analysis1.faces.size > 1 && analysis2 != null && analysis2.faces.size > 1) warnings.add("Порівняно всі ${analysis1.faces.size * analysis2.faces.size} можливі пари облич.")
 
         val similarity = if (detected1 && detected2) {
             val raw = LocalFaceAnalyzer.cosineSimilarity(face1!!.embedding, face2!!.embedding)

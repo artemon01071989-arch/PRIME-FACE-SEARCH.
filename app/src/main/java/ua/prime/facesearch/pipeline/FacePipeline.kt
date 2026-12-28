@@ -55,6 +55,33 @@ class FacePipeline private constructor(
         return LocalFaceAnalysis(source.width, source.height, faces)
     }
 
+    /**
+     * Execute real SCRFD and AdaFace inference before the UI reports models as ready.
+     * Session creation alone does not prove that NNAPI/CPU can execute the graph.
+     */
+    fun verifyInference() {
+        val probe = Bitmap.createBitmap(112, 112, Bitmap.Config.ARGB_8888)
+        try {
+            // Exercises SCRFD tensor creation, inference, named outputs and output shapes.
+            detector.detect(probe)
+
+            // Exercises alignment, AdaFace tensor creation, inference and 512-D output.
+            val referenceLandmarks = listOf(
+                FacePoint(38.2946, 51.6963),
+                FacePoint(73.5318, 51.5014),
+                FacePoint(56.0252, 71.7366),
+                FacePoint(41.5493, 92.3655),
+                FacePoint(70.7299, 92.2041)
+            )
+            val embedding = recognizer.embed(probe, referenceLandmarks)
+            check(embedding.size == 512 && embedding.all { it.isFinite() }) {
+                "Самоперевірка AdaFace IR-50 не пройшла: очікується 512 скінченних ознак."
+            }
+        } finally {
+            probe.recycle()
+        }
+    }
+
     companion object {
         fun create(context: android.content.Context): FacePipeline {
             val detectorFile = FaceModelManager.detectorFile(context)

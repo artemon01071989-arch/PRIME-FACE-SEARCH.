@@ -8,6 +8,8 @@ on:
       - fix/ci-setup
       - fix/package-models-all-variants
       - feat/no-api-internet-image-search
+      - fix/face-compare-and-image-download
+      - fix/runtime-model-inference-self-test
   pull_request:
     branches:
       - main

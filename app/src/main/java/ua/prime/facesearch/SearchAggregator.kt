@@ -77,6 +77,11 @@ object SearchAggregator {
                 name = "Google Images",
                 urlTemplate = "https://www.google.com/search?tbm=isch&q={query}",
                 parser = "Google Images"
+            ),
+            SearchSource(
+                name = "Yahoo Images",
+                urlTemplate = "https://images.search.yahoo.com/search/images?p={query}",
+                parser = "Yahoo Images"
             )
         )
         return searchSources(query, imageSources)
@@ -111,6 +116,7 @@ object SearchAggregator {
                                 "Bing" -> parseBing(document)
                                 "Bing Images" -> parseBingImages(document)
                                 "Google Images" -> parseGoogleImages(document)
+                                "Yahoo Images" -> parseYahooImages(document)
                                 "Bing Videos" -> parseBingVideos(document)
                                 else -> emptyList()
                             }
@@ -222,6 +228,46 @@ object SearchAggregator {
                 url = imageUrl,
                 title = title,
                 source = "Google Images",
+                type = SearchResultType.PHOTO,
+                snippet = pageUrl
+            )
+        }.distinctBy { it.url.lowercase() }.take(30)
+
+    /**
+     * Yahoo Images exposes original image and source-page URLs in imgurl/imgrefurl
+     * query parameters on its public HTML result links. No API key is used.
+     */
+    internal fun parseYahooImages(document: org.jsoup.nodes.Document): List<SearchResultItem> =
+        document.select("a[href*='imgurl=']").mapNotNull { anchor ->
+            val rawHref = anchor.attr("abs:href").ifBlank { anchor.attr("href") }
+            val query = rawHref.substringAfter('?', missingDelimiterValue = "")
+                .substringBefore('#')
+            if (query.isBlank()) return@mapNotNull null
+
+            fun parameter(vararg names: String): String? {
+                val entry = query.split('&', ';').firstOrNull { part ->
+                    val key = part.substringBefore('=', missingDelimiterValue = "")
+                    names.any { it.equals(key, ignoreCase = true) }
+                } ?: return null
+                val encoded = entry.substringAfter('=', missingDelimiterValue = "")
+                return runCatching { URLDecoder.decode(encoded, "UTF-8") }
+                    .getOrNull()?.takeIf { it.isNotBlank() }
+            }
+
+            val imageUrl = normalizeResultUrl(parameter("imgurl").orEmpty())
+                ?.takeIf { it.startsWith("https://", ignoreCase = true) }
+                ?: return@mapNotNull null
+            val pageUrl = normalizeResultUrl(
+                parameter("imgrefurl", "rurl", "purl").orEmpty()
+            )?.takeIf { it.startsWith("https://", ignoreCase = true) }
+            val title = anchor.selectFirst("img")?.attr("alt")?.trim()
+                ?.ifBlank { null }
+                ?: anchor.attr("aria-label").trim().ifBlank { "Публічне зображення" }
+
+            SearchResultItem(
+                url = imageUrl,
+                title = title,
+                source = "Yahoo Images",
                 type = SearchResultType.PHOTO,
                 snippet = pageUrl
             )

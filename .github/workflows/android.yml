@@ -6,6 +6,7 @@ on:
     branches:
       - main
       - fix/ci-setup
+      - fix/package-models-all-variants
   pull_request:
     branches:
       - main

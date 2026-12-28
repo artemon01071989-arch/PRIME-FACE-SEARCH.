@@ -1,0 +1,33 @@
+name: Deploy PRIME Web Detection proxy
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Authenticate to Google Cloud using Workload Identity Federation
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ secrets.GCP_DEPLOY_SERVICE_ACCOUNT }}
+
+      - name: Set up gcloud
+        uses: google-github-actions/setup-gcloud@v2
+
+      - name: Deploy Cloud Run service
+        uses: google-github-actions/deploy-cloudrun@v2
+        with:
+          service: prime-face-search-web-detection
+          source: web-detection-service
+          region: europe-west1
+          project_id: ${{ secrets.GCP_PROJECT_ID }}
+          flags: --allow-unauthenticated --set-secrets=PRIME_API_TOKEN=prime-face-search-api-token:latest

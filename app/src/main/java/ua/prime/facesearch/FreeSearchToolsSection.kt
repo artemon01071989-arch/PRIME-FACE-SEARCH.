@@ -98,6 +98,30 @@ fun FreeSearchToolsSection(
             ) {
                 Text("ПЕРЕДАТИ ФОТО В ЗАСТОСУНКИ ДЛЯ ВІЗУАЛЬНОГО ПОШУКУ")
             }
+            Text(
+                "TERMSEARCH · ЛОКАЛЬНИЙ ПОШУКОВИЙ МОДУЛЬ",
+                color = MaterialTheme.colorScheme.primary,
+                fontSize = 12.sp,
+                modifier = Modifier.padding(top = 12.dp)
+            )
+            Text(
+                "Працює через Termux на цьому телефоні. Після встановлення запустіть локальний сервер; PRIME звертатиметься лише до 127.0.0.1:3000. Пошук TermSearch використовує текстовий запит та індекси пошуковиків, а не біометричне розпізнавання.",
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f),
+                fontSize = 10.sp,
+                modifier = Modifier.padding(top = 4.dp, bottom = 6.dp)
+            )
+            Text(
+                "У Termux виконайте: pkg install nodejs -y\nnpm install -g termsearch\ntermsearch start",
+                color = MaterialTheme.colorScheme.onSurface,
+                fontSize = 10.sp,
+                modifier = Modifier.padding(bottom = 6.dp)
+            )
+            Button(
+                onClick = { onOpenService("http://127.0.0.1:3000/") },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("ВІДКРИТИ TERMSEARCH")
+            }
             services.forEach { service ->
                 Column(
                     modifier = Modifier

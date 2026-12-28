@@ -428,9 +428,25 @@ fun FaceSearchScreen() {
             Text("В індексі: ${indexedPhotos.size} фото · ${indexedPhotos.sumOf { it.faceCount }} облич. Вектори зберігаються локально в зашифрованій базі.", color = MaterialTheme.colorScheme.onSurface, fontSize = 11.sp)
 
             Spacer(Modifier.height(12.dp))
-            Button(onClick = { runFaceSearch() }, enabled = queryBitmap != null && modelsReady && !working && !restoringLibrary, modifier = Modifier.fillMaxWidth()) {
-                Text(if (working) "АНАЛІЗУЮ…" else "ЗНАЙТИ СХОЖІ ОБЛИЧЧЯ")
+            // Keep the search action tappable so missing prerequisites produce
+            // a visible explanation instead of a button that appears broken.
+            Button(onClick = { runFaceSearch() }, enabled = !working, modifier = Modifier.fillMaxWidth()) {
+                Text(if (working) "АНАЛІЗУЮ…" else "ЗНАЙТИ ОБЛИЧЧЯ")
             }
+            val searchBlockReason = when {
+                working -> "Триває обробка фото…"
+                restoringLibrary -> "Зачекайте: відновлюється локальна база фотографій."
+                queryBitmap == null -> "Спочатку виберіть еталонне фото вище."
+                preparingModels -> "Зачекайте: готуються моделі розпізнавання."
+                !modelsReady -> "Моделі не готові. Перевірте повідомлення про стан моделей вище."
+                indexedPhotos.isEmpty() -> "Додайте фото до локальної бази — без них порівнювати збіги ні з чим."
+                else -> "Готово до локального пошуку."
+            }
+            Text(
+                searchBlockReason,
+                color = if (queryBitmap != null && modelsReady && !restoringLibrary && indexedPhotos.isNotEmpty()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f),
+                fontSize = 11.sp
+            )
 
             Spacer(Modifier.height(12.dp))
             Text("3. ПОРІВНЯННЯ ДВОХ ФОТО", color = MaterialTheme.colorScheme.primary, fontSize = 13.sp)

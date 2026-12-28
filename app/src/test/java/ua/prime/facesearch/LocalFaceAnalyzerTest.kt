@@ -95,4 +95,28 @@ class LocalFaceAnalyzerTest {
         assertEquals(0.0, transform[5], 0.01)
     }
 
+    @Test
+    fun scrfdNumericOutputNamesAreMappedByExportOrder() {
+        val names = listOf("448", "471", "494", "451", "474", "497", "454", "477", "500")
+
+        val mapped = ua.prime.facesearch.pipeline.mapScrfdOutputNames(names)
+
+        assertEquals("448", mapped.getValue(8).score)
+        assertEquals("451", mapped.getValue(8).bbox)
+        assertEquals("454", mapped.getValue(8).kps)
+        assertEquals("471", mapped.getValue(16).score)
+        assertEquals("474", mapped.getValue(16).bbox)
+        assertEquals("477", mapped.getValue(16).kps)
+        assertEquals("494", mapped.getValue(32).score)
+        assertEquals("497", mapped.getValue(32).bbox)
+        assertEquals("500", mapped.getValue(32).kps)
+    }
+
+    @Test
+    fun scrfdOutputMappingRejectsUnexpectedOutputCount() {
+        assertThrows(IllegalArgumentException::class.java) {
+            ua.prime.facesearch.pipeline.mapScrfdOutputNames(listOf("448", "471", "494"))
+        }
+    }
+
 }

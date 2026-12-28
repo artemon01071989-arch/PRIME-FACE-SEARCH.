@@ -154,6 +154,24 @@ class SearchAggregatorTest {
     }
 
     @Test
+    fun detectsCaptchaChallengeInsteadOfReportingNoResults() {
+        val document = Jsoup.parse("<html><head><title>CAPTCHA</title></head><body>Verify you are human</body></html>")
+        assertTrue(SearchAggregator.challengeMessage(document)?.contains("CAPTCHA") == true)
+    }
+
+    @Test
+    fun detectsSearchEngineRateProtection() {
+        val document = Jsoup.parse("<html><body>We detected unusual traffic from your network</body></html>")
+        assertTrue(SearchAggregator.challengeMessage(document)?.contains("обмежив") == true)
+    }
+
+    @Test
+    fun ordinaryEmptyPageIsNotMisclassifiedAsCaptcha() {
+        val document = Jsoup.parse("<html><head><title>Search</title></head><body>No results found</body></html>")
+        assertEquals(null, SearchAggregator.challengeMessage(document))
+    }
+
+    @Test
     fun socialSearchUsesPublicSiteRestrictedQuery() {
         val source = SearchAggregator.sources.first { it.name == "Reddit · Bing" }
         val url = SearchAggregator.buildUrl(source, "site:${source.siteDomain} public profile")
@@ -166,6 +184,24 @@ class SearchAggregatorTest {
         assertTrue(!SearchAggregator.isFromDomain("https://notreddit.com/r/example", "reddit.com"))
         assertTrue(!SearchAggregator.isFromDomain("https://example.org/", "reddit.com"))
         assertTrue(!SearchAggregator.isFromDomain("not a url", "reddit.com"))
+    }
+
+
+    @Test
+    fun parsesGoogleImagesResultsFromPublicHtml() {
+        val html = """
+            <a href="/imgres?imgurl=https%3A%2F%2Fimages.example.org%2Fportrait.jpg&imgrefurl=https%3A%2F%2Fexample.org%2Fprofile">
+              <img alt="Public portrait" />
+            </a>
+        """.trimIndent()
+        val results = SearchAggregator.parseGoogleImages(
+            Jsoup.parse(html, "https://www.google.com/search?tbm=isch")
+        )
+        assertEquals(1, results.size)
+        assertEquals("https://images.example.org/portrait.jpg", results.single().url)
+        assertEquals("Public portrait", results.single().title)
+        assertEquals("https://example.org/profile", results.single().snippet)
+        assertEquals(SearchResultType.PHOTO, results.single().type)
     }
 
 }

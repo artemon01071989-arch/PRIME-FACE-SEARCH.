@@ -107,6 +107,25 @@ class FacePipeline private constructor(
     }
 }
 
+internal data class ScrfdOutputNames(val score: String, val bbox: String, val kps: String)
+
+/**
+ * The bundled SCRFD-10G ONNX graph uses numeric output names. Map them
+ * explicitly; never rely on Set/Map iteration order to infer tensor semantics.
+ */
+internal fun mapScrfdOutputNames(names: Collection<String>): Map<Int, ScrfdOutputNames> {
+    val expected = setOf("448", "471", "494", "451", "474", "497", "454", "477", "500")
+    require(names.size == 9 && names.toSet() == expected) {
+        "SCRFD-10G очікує виходи 448/471/494, 451/474/497, 454/477/500; " +
+            "отримано ${names.joinToString()}."
+    }
+    return mapOf(
+        8 to ScrfdOutputNames(score = "448", bbox = "451", kps = "454"),
+        16 to ScrfdOutputNames(score = "471", bbox = "474", kps = "477"),
+        32 to ScrfdOutputNames(score = "494", bbox = "497", kps = "500")
+    )
+}
+
 private class OrtSessionBundle(
     private val env: OrtEnvironment,
     private val model: File,
@@ -198,15 +217,14 @@ private class ScrfdFaceDetector(private val env: OrtEnvironment, model: File) : 
     private val confidenceThreshold = 0.50f
     private val nmsThreshold = 0.40f
 
-    private val expectedOutputNames = listOf(
-        "score_8", "score_16", "score_32",
-        "bbox_8", "bbox_16", "bbox_32",
-        "kps_8", "kps_16", "kps_32"
-    )
+    // Bind numeric graph-output names explicitly; output Set order is irrelevant.
+    private val outputNameByStride: Map<Int, ScrfdOutputNames> =
+        mapScrfdOutputNames(outputNames)
 
     init {
-        check(outputNames.toSet() == expectedOutputNames.toSet()) {
-            "SCRFD-10G ONNX має повертати score/bbox/kps для stride 8, 16 і 32; отримано: ${outputNames.joinToString()}."
+        check(outputNames.size == 9) {
+            "SCRFD-10G має повертати 9 виходів (score/bbox/kps × stride 8/16/32); " +
+                "отримано ${outputNames.size}: ${outputNames.joinToString()}."
         }
     }
 
@@ -258,11 +276,17 @@ private class ScrfdFaceDetector(private val env: OrtEnvironment, model: File) : 
                         val count = featureWidth * featureHeight * anchorsPerCell
                         // Resolve tensors by their ONNX names. Set iteration order is not
                         // a safe contract for mapping outputs to SCRFD feature strides.
-                        val scores = readOutput(result.get("score_$stride") as OnnxTensor)
-                        val boxes = readOutput(result.get("bbox_$stride") as OnnxTensor)
-                        val keypoints = readOutput(result.get("kps_$stride") as OnnxTensor)
+                        val outputNames = outputNameByStride[stride]
+                            ?: error("SCRFD-10G: відсутнє зіставлення виходів для stride=$stride.")
+                        val scores = readOutput(result.get(outputNames.score) as OnnxTensor)
+                        val boxes = readOutput(result.get(outputNames.bbox) as OnnxTensor)
+                        val keypoints = readOutput(result.get(outputNames.kps) as OnnxTensor)
                         check(scores.size == count && boxes.size == count * 4 && keypoints.size == count * 10) {
-                            "SCRFD-10G: неочікувана форма виходів для stride=$stride."
+                            "SCRFD-10G: неправильні розміри виходів stride=$stride: " +
+                                "score=${scores.size} (очікується $count), " +
+                                "bbox=${boxes.size} (очікується ${count * 4}), " +
+                                "kps=${keypoints.size} (очікується ${count * 10}); " +
+                                "імена: score=${outputNames.score}, bbox=${outputNames.bbox}, kps=${outputNames.kps}."
                         }
                         for (i in 0 until count) {
                             val score = scores[i]

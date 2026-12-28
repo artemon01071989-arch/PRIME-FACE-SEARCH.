@@ -61,10 +61,34 @@ object SearchAggregator {
         val statuses: List<SourceStatusUpdate>
     )
 
-    suspend fun search(query: String): Pair<List<SearchResultItem>, List<SourceStatusUpdate>> {
+    suspend fun search(query: String): Pair<List<SearchResultItem>, List<SourceStatusUpdate>> =
+        searchSources(query, sources)
+
+    /**
+     * Dedicated no-key image search path. This queries Bing Images HTML only;
+     * downloaded candidates must still be checked locally against the reference face.
+     */
+    suspend fun searchImages(query: String): Pair<List<SearchResultItem>, List<SourceStatusUpdate>> {
+        // Bing may throttle automated HTML requests. Try two independent public
+        // HTML image-search pages; neither requires an API key.
+        val imageSources = listOf(
+            webSources.first { it.parser == "Bing Images" },
+            SearchSource(
+                name = "Google Images",
+                urlTemplate = "https://www.google.com/search?tbm=isch&q={query}",
+                parser = "Google Images"
+            )
+        )
+        return searchSources(query, imageSources)
+    }
+
+    private suspend fun searchSources(
+        query: String,
+        selectedSources: List<SearchSource>
+    ): Pair<List<SearchResultItem>, List<SourceStatusUpdate>> {
         require(query.isNotBlank()) { "Введіть пошуковий запит." }
         return coroutineScope {
-            sources.map { source ->
+            selectedSources.map { source ->
                 async(Dispatchers.IO) {
                     requestSlots.withPermit {
                     try {
@@ -86,6 +110,7 @@ object SearchAggregator {
                                 "DuckDuckGo" -> parseDuckDuckGo(document)
                                 "Bing" -> parseBing(document)
                                 "Bing Images" -> parseBingImages(document)
+                                "Google Images" -> parseGoogleImages(document)
                                 "Bing Videos" -> parseBingVideos(document)
                                 else -> emptyList()
                             }
@@ -93,11 +118,16 @@ object SearchAggregator {
                                 .filter { item -> source.siteDomain?.let { isFromDomain(item.url, it) } ?: true }
                                 .map { it.copy(source = source.name) }
                                 .distinctBy { it.url.lowercase().trimEnd('/') }
+                            val challenge = if (items.isEmpty()) challengeMessage(document) else null
                             SourceStatusUpdate(
                                 sourceName = source.name,
-                                status = if (items.isEmpty()) SourceStatus.UNAVAILABLE else SourceStatus.COMPLETED,
+                                status = when {
+                                    items.isNotEmpty() -> SourceStatus.COMPLETED
+                                    challenge != null -> SourceStatus.ERROR
+                                    else -> SourceStatus.UNAVAILABLE
+                                },
                                 resultCount = items.size,
-                                errorMessage = if (items.isEmpty()) "Пошукова система не повернула розпізнаних результатів або показала CAPTCHA." else null
+                                errorMessage = challenge ?: if (items.isEmpty()) "Пошукова система не повернула результатів у підтримуваному форматі." else null
                             ) to items
                         }
                     } catch (e: CancellationException) {
@@ -107,7 +137,7 @@ object SearchAggregator {
                             sourceName = source.name,
                             status = SourceStatus.ERROR,
                             resultCount = 0,
-                            errorMessage = e.message ?: "Помилка запиту."
+                            errorMessage = "${e.javaClass.simpleName}: ${e.message ?: "Помилка запиту."}"
                         ) to emptyList()
                     }
                     }
@@ -115,6 +145,17 @@ object SearchAggregator {
             }.awaitAll().let { batches ->
                 batches.flatMap { it.second } to batches.map { it.first }
             }
+        }
+    }
+
+    internal fun challengeMessage(document: org.jsoup.nodes.Document): String? {
+        val text = (document.title() + " " + document.body()?.text().orEmpty()).lowercase()
+        return when {
+            "captcha" in text || "verify you are human" in text || "prove you are not a robot" in text ->
+                "Пошуковик показав CAPTCHA. Спробуйте пізніше або відкрийте пошук у браузері."
+            "unusual traffic" in text || "automated requests" in text || "robot check" in text ->
+                "Пошуковик тимчасово обмежив автоматичні запити. Повторіть спробу пізніше."
+            else -> null
         }
     }
 
@@ -160,6 +201,31 @@ object SearchAggregator {
                 snippet = pageUrl
             )
         }.take(30)
+
+    internal fun parseGoogleImages(document: org.jsoup.nodes.Document): List<SearchResultItem> =
+        document.select("a[href*='imgurl=']").mapNotNull { anchor ->
+            val rawHref = anchor.attr("href")
+            val query = rawHref.substringAfter('?', missingDelimiterValue = "")
+            if (query.isBlank()) return@mapNotNull null
+            fun parameter(name: String): String? = query.split('&').firstOrNull {
+                it.substringBefore('=').equals(name, ignoreCase = true)
+            }?.substringAfter('=', missingDelimiterValue = "")?.takeIf { it.isNotBlank() }
+                ?.let { runCatching { URLDecoder.decode(it, "UTF-8") }.getOrNull() }
+            val imageUrl = normalizeResultUrl(parameter("imgurl").orEmpty())
+                ?.takeIf { it.startsWith("https://", ignoreCase = true) }
+                ?: return@mapNotNull null
+            val pageUrl = normalizeResultUrl(parameter("imgrefurl").orEmpty())
+            val title = anchor.selectFirst("img")?.attr("alt")?.trim()
+                ?.ifBlank { null }
+                ?: anchor.attr("aria-label").trim().ifBlank { "Публічне зображення" }
+            SearchResultItem(
+                url = imageUrl,
+                title = title,
+                source = "Google Images",
+                type = SearchResultType.PHOTO,
+                snippet = pageUrl
+            )
+        }.distinctBy { it.url.lowercase() }.take(30)
 
     internal fun parseBingVideos(document: org.jsoup.nodes.Document): List<SearchResultItem> =
         document.select("a.mc_vtvc, a.mc_vtvc__link, .mc_vtvc a").mapNotNull { anchor ->

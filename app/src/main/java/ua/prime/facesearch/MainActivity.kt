@@ -103,20 +103,25 @@ private fun PrimeFaceSearchApp() {
     // Model state
     var modelStatus by remember { mutableStateOf(FaceModelManager.status(context)) }
     var isDownloadingModels by remember { mutableStateOf(false) }
+    var modelRuntimeReady by remember { mutableStateOf(false) }
     var modelError by remember { mutableStateOf<String?>(null) }
 
-    // Install the ONNX assets on first app launch, not only after the user opens
-    // the Models screen. Keep the status card in sync with the private app storage.
+    // A valid model file is not proof that ONNX Runtime can open both sessions.
+    // Install and initialize both models before reporting full readiness.
     LaunchedEffect(Unit) {
         isDownloadingModels = true
+        modelRuntimeReady = false
         modelError = null
         try {
             modelStatus = withContext(Dispatchers.IO) {
-                FaceModelManager.installBundledModels(context.applicationContext)
+                val installed = FaceModelManager.installBundledModels(context.applicationContext)
+                LocalFaceAnalyzer.prepare(context.applicationContext)
+                installed
             }
+            modelRuntimeReady = modelStatus.ready
         } catch (e: Exception) {
             modelStatus = FaceModelManager.status(context)
-            modelError = e.message ?: "Не вдалося встановити вбудовані моделі SCRFD-10G / AdaFace."
+            modelError = e.message ?: "Не вдалося встановити або ініціалізувати SCRFD-10G / AdaFace."
         } finally {
             isDownloadingModels = false
         }
@@ -359,14 +364,24 @@ private fun PrimeFaceSearchApp() {
                     }.onFailure { searchError = "Не вдалося відкрити посилання: ${it.message ?: "помилка"}" }
                 }
             )
-            "models" -> ModelsSection(modelStatus, isDownloadingModels, modelError, onInstall = {
-                isDownloadingModels = true; modelError = null
+            "models" -> ModelsSection(modelStatus, modelRuntimeReady, isDownloadingModels, modelError, onInstall = {
+                isDownloadingModels = true
+                modelRuntimeReady = false
+                modelError = null
                 scope.launch {
                     try {
-                        FaceModelManager.installBundledModels(context)
+                        modelStatus = withContext(Dispatchers.IO) {
+                            val installed = FaceModelManager.installBundledModels(context.applicationContext)
+                            LocalFaceAnalyzer.prepare(context.applicationContext)
+                            installed
+                        }
+                        modelRuntimeReady = modelStatus.ready
+                    } catch (e: Exception) {
                         modelStatus = FaceModelManager.status(context)
-                    } catch (e: Exception) { modelError = e.message ?: "Помилка встановлення моделей." }
-                    finally { isDownloadingModels = false }
+                        modelError = e.message ?: "Помилка встановлення або ініціалізації моделей."
+                    } finally {
+                        isDownloadingModels = false
+                    }
                 }
             })
             "results" -> UnifiedResultsSection(
@@ -547,14 +562,16 @@ private fun SearchSection(
 
 @Composable
 private fun ModelsSection(
-    modelStatus: FaceModelStatus, isInstalling: Boolean, error: String?, onInstall: () -> Unit
+    modelStatus: FaceModelStatus, runtimeReady: Boolean, isInstalling: Boolean,
+    error: String?, onInstall: () -> Unit
 ) {
     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(16.dp)) {
             Text("МОДЕЛІ SCRFD-10G / AdaFace", color = MaterialTheme.colorScheme.primary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
             Spacer(modifier = Modifier.height(8.dp))
-            Text("SCRFD-10G: ${if (modelStatus.scrfdReady) "✅ готова" else "❌ відсутня"}", color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp)
-            Text("AdaFace: ${if (modelStatus.adaFaceReady) "✅ готова" else "❌ відсутня"}", color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp)
+            Text("SCRFD-10G: ${if (modelStatus.scrfdReady) "✅ файл перевірений" else "❌ відсутня"}", color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp)
+            Text("AdaFace: ${if (modelStatus.adaFaceReady) "✅ файл перевірений" else "❌ відсутня"}", color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp)
+            Text("ONNX Runtime: ${if (runtimeReady) "✅ обидві моделі ініціалізовані" else "❌ не готовий / не перевірений"}", color = if (runtimeReady) StatusGreen else StatusYellow, fontSize = 13.sp)
             Text("Розмір: ${modelStatus.totalBytes / 1024 / 1024} MB", color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f), fontSize = 12.sp)
             Spacer(modifier = Modifier.height(12.dp))
             if (isInstalling) {
@@ -562,9 +579,9 @@ private fun ModelsSection(
                 Spacer(modifier = Modifier.height(4.dp))
                 LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
             } else {
-                Button(onClick = onInstall, modifier = Modifier.fillMaxWidth(), enabled = !modelStatus.ready,
+                Button(onClick = onInstall, modifier = Modifier.fillMaxWidth(), enabled = !isInstalling && (!modelStatus.ready || !runtimeReady),
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary)) {
-                    Text(if (modelStatus.ready) "МОДЕЛІ ВСТАНОВЛЕНІ" else "ВСТАНОВИТИ МОДЕЛІ")
+                    Text(if (runtimeReady) "МОДЕЛІ ГОТОВІ" else "ВСТАНОВИТИ / ПЕРЕВІРИТИ МОДЕЛІ")
                 }
             }
             error?.let { Spacer(modifier = Modifier.height(8.dp)); Text(it, color = StatusRed, fontSize = 13.sp) }

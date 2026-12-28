@@ -137,7 +137,7 @@ object SearchAggregator {
                             sourceName = source.name,
                             status = SourceStatus.ERROR,
                             resultCount = 0,
-                            errorMessage = e.message ?: "Помилка запиту."
+                            errorMessage = "${e.javaClass.simpleName}: ${e.message ?: "Помилка запиту."}"
                         ) to emptyList()
                     }
                     }

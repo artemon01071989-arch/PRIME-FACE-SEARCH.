@@ -371,6 +371,8 @@ fun FaceSearchScreen() {
                 status = "Пошуковики повернули ${candidates.size} кандидатів. Починаю локальну перевірку облич…";
                 val matches = mutableListOf<InternetFaceMatch>()
                 var rejected = 0
+                var noFaceDetected = 0
+                var downloadOrAnalysisErrors = 0
                 var firstCandidateError: String? = null
                 for ((index, candidate) in candidates.take(20).withIndex()) {
                     try {
@@ -408,9 +410,13 @@ fun FaceSearchScreen() {
                                 bitmap.recycle()
                             }
                         }
-                        if (match != null) matches.add(match) else rejected++
+                        if (match != null) matches.add(match) else {
+                            rejected++
+                            noFaceDetected++
+                        }
                     } catch (e: Exception) {
                         rejected++
+                        downloadOrAnalysisErrors++
                         // Keep a useful, bounded diagnostic instead of silently hiding
                         // every HTTP/TLS/timeout failure behind a rejected counter.
                         if (firstCandidateError == null) {
@@ -420,9 +426,16 @@ fun FaceSearchScreen() {
                     status = "Перевірено ${index + 1}/${minOf(candidates.size, 20)} зображень · знайдено облич: ${matches.size} · відхилено: $rejected"
                 }
                 internetMatches = matches.sortedByDescending { it.similarity }
-                status = "Пошук завершено: отримано ${candidates.size} кандидатів, локально перевірено ${minOf(candidates.size, 20)}, знайдено з обличчями ${matches.size}. Відхилено/недоступно: $rejected. " +
-                    (firstCandidateError?.let { "Приклад помилки завантаження: $it. " } ?: "") +
-                    "Це не підтвердження особи."
+                status = when {
+                    matches.isNotEmpty() ->
+                        "Пошук завершено: отримано ${candidates.size} кандидатів, знайдено з обличчями ${matches.size}; без облич: $noFaceDetected; помилок завантаження/аналізу: $downloadOrAnalysisErrors. " +
+                            (firstCandidateError?.let { "Приклад помилки: $it. " } ?: "") + "Схожість не підтверджує особу."
+                    downloadOrAnalysisErrors == minOf(candidates.size, 20) ->
+                        "Знайдено ${candidates.size} посилань, але жодне зображення не вдалося завантажити або проаналізувати. Перша помилка: ${firstCandidateError ?: "невідома помилка"}"
+                    else ->
+                        "Перевірено ${minOf(candidates.size, 20)} зображень: облич не виявлено ($noFaceDetected); помилок завантаження/аналізу: $downloadOrAnalysisErrors. " +
+                            (firstCandidateError?.let { "Приклад помилки: $it. " } ?: "")
+                }
             } catch (e: OutOfMemoryError) {
                 error = "Недостатньо пам’яті. Пошук зупинено; спробуйте зображення меншого розміру."
                 status = "Інтернет-пошук перервано."
@@ -457,7 +470,16 @@ fun FaceSearchScreen() {
                 queryAnalysis = pair.first
                 comparisonAnalysis = pair.second
                 comparisonReport = FaceComparisonReportBuilder.build(pair.first, pair.second)
-                status = "Порівняння завершено. Це алгоритмічна оцінка схожості, а не підтвердження особи."
+                status = when {
+                    pair.first.faces.isEmpty() && pair.second.faces.isEmpty() ->
+                        "На обох фото SCRFD-10G не виявив облич. Перевірте якість, освітлення та ракурс."
+                    pair.first.faces.isEmpty() ->
+                        "На першому фото не виявлено обличчя. Виберіть інше еталонне фото."
+                    pair.second.faces.isEmpty() ->
+                        "На другому фото не виявлено обличчя. Виберіть інше фото."
+                    else ->
+                        "Порівняння завершено: ${pair.first.faces.size} облич на фото 1, ${pair.second.faces.size} на фото 2. Вибрано найкращу пару. Це не підтвердження особи."
+                }
             } catch (e: OutOfMemoryError) {
                 error = "Недостатньо пам’яті для порівняння. Спробуйте зображення меншого розміру."
             } catch (e: Exception) {
@@ -686,8 +708,10 @@ private fun downloadFaceBitmap(rawUrl: String): Bitmap {
             connectTimeout = 15_000
             readTimeout = 30_000
             requestMethod = "GET"
-            setRequestProperty("User-Agent", "PRIME-FACE-SEARCH/1.0")
-            setRequestProperty("Accept", "image/jpeg,image/png,image/webp")
+            // Use a normal mobile browser UA; many public image hosts reject app-specific
+            // or empty user agents even when the image URL is publicly accessible.
+            setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 16; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36")
+            setRequestProperty("Accept", "image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8")
         }
         try {
             connection.connect()

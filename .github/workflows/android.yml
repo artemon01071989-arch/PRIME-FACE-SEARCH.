@@ -30,6 +30,16 @@ jobs:
       - name: Checkout source
         uses: actions/checkout@v4
 
+      # Restore only model assets. The Gradle task still validates each file's SHA-256.
+      - name: Cache verified face models
+        id: cache-face-models
+        uses: actions/cache@v4
+        with:
+          path: app/src/main/assets/*.onnx
+          key: face-models-v1-${{ runner.os }}-${{ hashFiles('app/build.gradle.kts') }}
+          restore-keys: |
+            face-models-v1-${{ runner.os }}-
+
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:

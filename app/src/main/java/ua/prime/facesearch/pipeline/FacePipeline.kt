@@ -153,6 +153,15 @@ class FacePipeline private constructor(
 
 internal data class ScrfdOutputNames(val score: String, val bbox: String, val kps: String)
 
+/** Resolve named ONNX outputs safely: OrtSession.Result.get(name) returns Optional<OnnxValue>. */
+private fun OrtSession.Result.tensor(name: String): OnnxTensor {
+    val value = get(name).orElseThrow {
+        IllegalStateException("ONNX Runtime не повернув очікуваний вихід '$name'.")
+    }
+    return value as? OnnxTensor
+        ?: throw IllegalStateException("ONNX Runtime повернув вихід '$name' не у форматі OnnxTensor.")
+}
+
 /**
  * The bundled SCRFD-10G ONNX graph uses numeric output names. Map them
  * explicitly; never rely on Set/Map iteration order to infer tensor semantics.
@@ -322,9 +331,9 @@ private class ScrfdFaceDetector(private val env: OrtEnvironment, model: File) : 
                         // a safe contract for mapping outputs to SCRFD feature strides.
                         val outputNames = outputNameByStride[stride]
                             ?: error("SCRFD-10G: відсутнє зіставлення виходів для stride=$stride.")
-                        val scores = readOutput(result.get(outputNames.score) as OnnxTensor)
-                        val boxes = readOutput(result.get(outputNames.bbox) as OnnxTensor)
-                        val keypoints = readOutput(result.get(outputNames.kps) as OnnxTensor)
+                        val scores = readOutput(result.tensor(outputNames.score))
+                        val boxes = readOutput(result.tensor(outputNames.bbox))
+                        val keypoints = readOutput(result.tensor(outputNames.kps))
                         check(scores.size == count && boxes.size == count * 4 && keypoints.size == count * 10) {
                             "SCRFD-10G: неправильні розміри виходів stride=$stride: " +
                                 "score=${scores.size} (очікується $count), " +
@@ -433,7 +442,7 @@ private class AdaFaceRecognizer(private val env: OrtEnvironment, model: File) : 
             val tensor = OnnxTensor.createTensor(env, buffer, longArrayOf(1, 3, 112, 112))
             try {
                 session.run(mapOf(inputName to tensor)).use { result ->
-                    val output = result.get(outputNames.single()) as OnnxTensor
+                    val output = result.tensor(outputNames.single())
                     val values = output.floatBuffer ?: error("AdaFace повернув нечисловий вихід.")
                     val embedding = FloatArray(values.remaining())
                     values.get(embedding)

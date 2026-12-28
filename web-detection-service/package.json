@@ -1,0 +1,13 @@
+{
+  "name": "prime-face-search-web-detection",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Authenticated Cloud Run proxy for Google Cloud Vision Web Detection",
+  "main": "server.js",
+  "scripts": { "start": "node server.js" },
+  "engines": { "node": ">=20" },
+  "dependencies": {
+    "@google-cloud/vision": "^5.3.3",
+    "express": "^4.21.2"
+  }
+}

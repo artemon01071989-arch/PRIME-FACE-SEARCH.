@@ -117,6 +117,7 @@ val downloadFaceModels by tasks.registering {
     }
 }
 
-tasks.matching { it.name == "mergeDebugAssets" }.configureEach {
+// Include verified model assets in every packaged Android variant (debug and release).
+tasks.matching { it.name.startsWith("merge") && it.name.endsWith("Assets") }.configureEach {
     dependsOn(downloadFaceModels)
 }

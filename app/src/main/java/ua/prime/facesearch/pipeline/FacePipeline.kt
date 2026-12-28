@@ -62,8 +62,17 @@ class FacePipeline private constructor(
     fun verifyInference() {
         val probe = Bitmap.createBitmap(112, 112, Bitmap.Config.ARGB_8888)
         try {
-            // Exercises SCRFD tensor creation, inference, named outputs and output shapes.
-            detector.detect(probe)
+            // Keep detector and recognizer failures distinct in the on-device diagnostic.
+            try {
+                // Exercises SCRFD tensor creation, inference, named outputs and output shapes.
+                detector.detect(probe)
+            } catch (error: Exception) {
+                throw IllegalStateException(
+                    "Етап SCRFD-10G (створення сесії / інференс / форми виходів): " +
+                        (error.message ?: error.javaClass.simpleName),
+                    error
+                )
+            }
 
             // Exercises alignment, AdaFace tensor creation, inference and 512-D output.
             val referenceLandmarks = listOf(
@@ -73,9 +82,17 @@ class FacePipeline private constructor(
                 FacePoint(41.5493, 92.3655),
                 FacePoint(70.7299, 92.2041)
             )
-            val embedding = recognizer.embed(probe, referenceLandmarks)
-            check(embedding.size == 512 && embedding.all { it.isFinite() }) {
-                "Самоперевірка AdaFace IR-50 не пройшла: очікується 512 скінченних ознак."
+            try {
+                val embedding = recognizer.embed(probe, referenceLandmarks)
+                check(embedding.size == 512 && embedding.all { it.isFinite() }) {
+                    "Очікується 512 скінченних ознак AdaFace IR-50."
+                }
+            } catch (error: Exception) {
+                throw IllegalStateException(
+                    "Етап AdaFace IR-50 (вирівнювання / інференс / embedding): " +
+                        (error.message ?: error.javaClass.simpleName),
+                    error
+                )
             }
         } finally {
             probe.recycle()
@@ -135,6 +152,15 @@ class FacePipeline private constructor(
 }
 
 internal data class ScrfdOutputNames(val score: String, val bbox: String, val kps: String)
+
+/** Resolve named ONNX outputs safely: OrtSession.Result.get(name) returns Optional<OnnxValue>. */
+private fun OrtSession.Result.tensor(name: String): OnnxTensor {
+    val value = get(name).orElseThrow {
+        IllegalStateException("ONNX Runtime не повернув очікуваний вихід '$name'.")
+    }
+    return value as? OnnxTensor
+        ?: throw IllegalStateException("ONNX Runtime повернув вихід '$name' не у форматі OnnxTensor.")
+}
 
 /**
  * The bundled SCRFD-10G ONNX graph uses numeric output names. Map them
@@ -305,9 +331,9 @@ private class ScrfdFaceDetector(private val env: OrtEnvironment, model: File) : 
                         // a safe contract for mapping outputs to SCRFD feature strides.
                         val outputNames = outputNameByStride[stride]
                             ?: error("SCRFD-10G: відсутнє зіставлення виходів для stride=$stride.")
-                        val scores = readOutput(result.get(outputNames.score) as OnnxTensor)
-                        val boxes = readOutput(result.get(outputNames.bbox) as OnnxTensor)
-                        val keypoints = readOutput(result.get(outputNames.kps) as OnnxTensor)
+                        val scores = readOutput(result.tensor(outputNames.score))
+                        val boxes = readOutput(result.tensor(outputNames.bbox))
+                        val keypoints = readOutput(result.tensor(outputNames.kps))
                         check(scores.size == count && boxes.size == count * 4 && keypoints.size == count * 10) {
                             "SCRFD-10G: неправильні розміри виходів stride=$stride: " +
                                 "score=${scores.size} (очікується $count), " +
@@ -416,7 +442,7 @@ private class AdaFaceRecognizer(private val env: OrtEnvironment, model: File) : 
             val tensor = OnnxTensor.createTensor(env, buffer, longArrayOf(1, 3, 112, 112))
             try {
                 session.run(mapOf(inputName to tensor)).use { result ->
-                    val output = result.get(outputNames.single()) as OnnxTensor
+                    val output = result.tensor(outputNames.single())
                     val values = output.floatBuffer ?: error("AdaFace повернув нечисловий вихід.")
                     val embedding = FloatArray(values.remaining())
                     values.get(embedding)

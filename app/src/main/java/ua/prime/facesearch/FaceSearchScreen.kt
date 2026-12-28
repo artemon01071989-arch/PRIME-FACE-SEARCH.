@@ -1,6 +1,8 @@
 package ua.prime.facesearch
 
 import android.content.Context
+import android.content.ClipData
+import androidx.core.content.FileProvider
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -51,9 +53,39 @@ private data class InternetFaceMatch(
     val pageUrl: String?,
     val title: String,
     val preview: Bitmap,
-    val similarity: Double,
-    val faceCount: Int
+    val similarity: Double
 )
+
+/** 64-bit average hash for whole-image visual similarity; it does not identify people. */
+private fun averageImageHash(bitmap: Bitmap): Long {
+    val small = Bitmap.createScaledBitmap(bitmap, 8, 8, true)
+    var total = 0L
+    val luminance = IntArray(64)
+    try {
+        var index = 0
+        for (y in 0 until 8) {
+            for (x in 0 until 8) {
+                val pixel = small.getPixel(x, y)
+                val value = (0.299 * android.graphics.Color.red(pixel) +
+                    0.587 * android.graphics.Color.green(pixel) +
+                    0.114 * android.graphics.Color.blue(pixel)).toInt()
+                luminance[index++] = value
+                total += value
+            }
+        }
+    } finally {
+        if (small !== bitmap) small.recycle()
+    }
+    val average = total / 64L
+    var hash = 0L
+    for (value in luminance) hash = (hash shl 1) or if (value >= average) 1L else 0L
+    return hash
+}
+
+private fun wholeImageSimilarity(firstHash: Long, secondHash: Long): Double {
+    val differentBits = java.lang.Long.bitCount(firstHash xor secondHash)
+    return (64 - differentBits) / 64.0
+}
 
 @Composable
 fun FaceSearchScreen() {
@@ -341,94 +373,130 @@ fun FaceSearchScreen() {
         }
     }
 
+    fun openVisualImageSearch() {
+        val reference = queryBitmap
+        val selectedUri = queryUri
+        if (reference == null) {
+            error = "Спочатку виберіть еталонне фото."
+            return
+        }
+        if (working) return
+        working = true
+        error = null
+        status = "Підготовка фото для візуального пошуку…"
+        scope.launch {
+            try {
+                val shareUri = withContext(Dispatchers.IO) {
+                    if (selectedUri != null) {
+                        selectedUri
+                    } else {
+                        val directory = java.io.File(context.cacheDir, "shared_images")
+                        check(directory.exists() || directory.mkdirs()) {
+                            "Не вдалося створити тимчасову папку для фото."
+                        }
+                        val file = java.io.File(directory, "reference_${System.currentTimeMillis()}.jpg")
+                        java.io.FileOutputStream(file).use { output ->
+                            check(reference.compress(Bitmap.CompressFormat.JPEG, 94, output)) {
+                                "Не вдалося підготувати JPEG-зображення."
+                            }
+                        }
+                        FileProvider.getUriForFile(
+                            context,
+                            "${context.packageName}.fileprovider",
+                            file
+                        )
+                    }
+                }
+                val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                    type = "image/*"
+                    putExtra(Intent.EXTRA_STREAM, shareUri)
+                    clipData = ClipData.newUri(context.contentResolver, "PRIME reference photo", shareUri)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                context.startActivity(Intent.createChooser(shareIntent, "Візуальний пошук фото"))
+                status = "Фото передано в меню сумісних застосунків. Виберіть Google/Lens або інший візуальний пошук, якщо він доступний. Результати відкриються поза PRIME."
+            } catch (e: Exception) {
+                error = "Не вдалося передати фото для візуального пошуку: ${e.message ?: e.javaClass.simpleName}"
+                status = "Передавання фото не виконано."
+            } finally {
+                working = false
+            }
+        }
+    }
+
     fun runInternetFaceSearch() {
         val reference = queryBitmap
         val submittedQuery = internetQuery.trim()
-        if (reference == null) { error = "Спочатку виберіть еталонне фото."; return }
-        if (submittedQuery.isBlank()) { error = "Введіть текст для пошуку публічних зображень (наприклад, ім’я або опис)."; return }
-        if (!modelsReady) { error = "Моделі SCRFD-10G / AdaFace IR-50 ще не готові."; return }
-        if (!internetConsent) { error = "Підтвердіть право або згоду на локальне порівняння знайдених публічних зображень."; return }
+        if (reference == null) { error = "Спочатку виберіть фото."; return }
+        if (submittedQuery.isBlank()) { error = "Введіть ключові слова для пошуку публічних зображень."; return }
         if (working) return
         working = true
         error = null
         internetMatches = emptyList()
-        status = "Пошук публічних зображень через Bing Images, Google Images і Yahoo Images (без платного API)…"
+        status = "Пошук публічних зображень за ключовими словами…"
         scope.launch {
             try {
-                val referenceFaces = withContext(Dispatchers.IO) {
-                    LocalFaceAnalyzer.analyze(context.applicationContext, reference).faces
-                }
-                require(referenceFaces.isNotEmpty()) { "На еталонному фото не знайдено обличчя." }
+                val referenceHash = withContext(Dispatchers.Default) { averageImageHash(reference) }
                 val (candidates, sourceStatuses) = SearchAggregator.searchImages(submittedQuery)
                 if (candidates.isEmpty()) {
-                    val details = sourceStatuses.mapNotNull { status ->
-                        status.errorMessage?.let { "${status.sourceName}: $it" }
+                    val details = sourceStatuses.mapNotNull { source ->
+                        source.errorMessage?.let { "${source.sourceName}: $it" }
                     }.distinct().joinToString(" · ")
-                    throw IllegalStateException(
-                        details.ifBlank { "Bing Images і Google Images не повернули доступних зображень. Перевірте інтернет-з’єднання або повторіть спробу." }
-                    )
+                    throw IllegalStateException(details.ifBlank {
+                        "Пошуковики не повернули доступних зображень. Спробуйте інші ключові слова або повторіть пізніше."
+                    })
                 }
-                status = "Пошуковики повернули ${candidates.size} кандидатів. Починаю локальну перевірку облич…";
+                status = "Отримано ${candidates.size} посилань. Завантажую доступні зображення та порівнюю їх локально…"
                 val matches = mutableListOf<InternetFaceMatch>()
                 var rejected = 0
                 var firstCandidateError: String? = null
-                for ((index, candidate) in candidates.take(20).withIndex()) {
+                for ((index, candidate) in candidates.take(30).withIndex()) {
                     try {
                         val match = withContext(Dispatchers.IO) {
                             val bitmap = downloadFaceBitmap(candidate.url)
                             try {
-                                val foundFaces = LocalFaceAnalyzer.analyze(context.applicationContext, bitmap).faces
-                                if (foundFaces.isEmpty()) null else {
-                                    val best = referenceFaces.maxOf { sourceFace ->
-                                        foundFaces.maxOf { foundFace ->
-                                            LocalFaceAnalyzer.cosineSimilarity(sourceFace.embedding, foundFace.embedding)
-                                        }
-                                    }
-                                    val scale = minOf(1.0, 320.0 / maxOf(bitmap.width, bitmap.height))
-                                    val preview = if (scale < 1.0) {
-                                        Bitmap.createScaledBitmap(
-                                            bitmap,
-                                            (bitmap.width * scale).toInt().coerceAtLeast(1),
-                                            (bitmap.height * scale).toInt().coerceAtLeast(1),
-                                            true
-                                        )
-                                    } else {
-                                        bitmap.copy(Bitmap.Config.RGB_565, false)
-                                    }
-                                    InternetFaceMatch(
-                                        imageUrl = candidate.url,
-                                        pageUrl = candidate.snippet?.takeIf { it.startsWith("https://", true) },
-                                        title = candidate.title,
-                                        preview = preview,
-                                        similarity = best.coerceIn(-1.0, 1.0),
-                                        faceCount = foundFaces.size
+                                val similarity = wholeImageSimilarity(referenceHash, averageImageHash(bitmap))
+                                val scale = minOf(1.0, 480.0 / maxOf(bitmap.width, bitmap.height))
+                                val preview = if (scale < 1.0) {
+                                    Bitmap.createScaledBitmap(
+                                        bitmap,
+                                        (bitmap.width * scale).toInt().coerceAtLeast(1),
+                                        (bitmap.height * scale).toInt().coerceAtLeast(1),
+                                        true
                                     )
+                                } else {
+                                    bitmap.copy(Bitmap.Config.RGB_565, false)
                                 }
+                                InternetFaceMatch(
+                                    imageUrl = candidate.url,
+                                    pageUrl = candidate.snippet,
+                                    title = candidate.title,
+                                    preview = preview,
+                                    similarity = similarity
+                                )
                             } finally {
                                 bitmap.recycle()
                             }
                         }
-                        if (match != null) matches.add(match) else rejected++
+                        matches.add(match)
                     } catch (e: Exception) {
                         rejected++
-                        // Keep a useful, bounded diagnostic instead of silently hiding
-                        // every HTTP/TLS/timeout failure behind a rejected counter.
                         if (firstCandidateError == null) {
                             firstCandidateError = "${e.javaClass.simpleName}: ${e.message ?: "без деталей"}"
                         }
                     }
-                    status = "Перевірено ${index + 1}/${minOf(candidates.size, 20)} зображень · знайдено облич: ${matches.size} · відхилено: $rejected"
+                    status = "Оброблено ${index + 1}/${minOf(candidates.size, 30)} · доступно зображень: ${matches.size} · помилок завантаження: $rejected"
                 }
                 internetMatches = matches.sortedByDescending { it.similarity }
-                status = "Пошук завершено: отримано ${candidates.size} кандидатів, локально перевірено ${minOf(candidates.size, 20)}, знайдено з обличчями ${matches.size}. Відхилено/недоступно: $rejected. " +
-                    (firstCandidateError?.let { "Приклад помилки завантаження: $it. " } ?: "") +
-                    "Це не підтвердження особи."
+                status = "Пошук завершено: знайдено ${candidates.size} посилань, завантажено ${matches.size} зображень, помилок: $rejected. Схожість оцінена за загальним виглядом зображення (локальний 64-бітний хеш), не за особою. " +
+                    (firstCandidateError?.let { "Приклад помилки: $it. " } ?: "") +
+                    "Це пошук за текстовими ключовими словами, а не повне сканування Інтернету."
             } catch (e: OutOfMemoryError) {
                 error = "Недостатньо пам’яті. Пошук зупинено; спробуйте зображення меншого розміру."
                 status = "Інтернет-пошук перервано."
             } catch (e: Exception) {
                 error = "${e.javaClass.simpleName}: ${e.message ?: "Не вдалося виконати пошук зображень."}"
-                status = "Інтернет-пошук не завершився. Перевірте повідомлення про помилку вище."
+                status = "Інтернет-пошук не завершився. Перевірте повідомлення про помилку."
             } finally {
                 working = false
             }
@@ -539,30 +607,31 @@ fun FaceSearchScreen() {
             }
 
             Spacer(Modifier.height(12.dp))
-            Text("3. ПОШУК ПУБЛІЧНИХ ЗОБРАЖЕНЬ В ІНТЕРНЕТІ", color = MaterialTheme.colorScheme.primary, fontSize = 13.sp)
+            Text("3. ПОШУК ПУБЛІЧНИХ ЗОБРАЖЕНЬ", color = MaterialTheme.colorScheme.primary, fontSize = 13.sp)
+            Text(
+                "Введіть тему, назву або опис. PRIME отримає публічні результати пошуковиків, завантажить доступні мініатюри та порівняє загальний вигляд з еталонним фото локально. Саме фото й біометричні шаблони не надсилаються пошуковикам. Результати залежать від доступності пошукових сторінок; повне сканування Інтернету не гарантується.",
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
+                fontSize = 10.sp
+            )
             OutlinedTextField(
                 value = internetQuery,
                 onValueChange = { internetQuery = it },
-                label = { Text("Текст пошуку зображень") },
-                placeholder = { Text("Ім’я, опис або ключові слова") },
+                label = { Text("Ключові слова для пошуку") },
+                placeholder = { Text("Наприклад: подія, місце, об'єкт на фото") },
                 singleLine = true,
                 enabled = !working,
                 modifier = Modifier.fillMaxWidth()
             )
-            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                androidx.compose.material3.Checkbox(
-                    checked = internetConsent,
-                    onCheckedChange = { internetConsent = it },
-                    enabled = !working
-                )
-                Text("Маю право або згоду на обробку зображень, які будуть знайдені.", color = MaterialTheme.colorScheme.onSurface, fontSize = 10.sp)
-            }
-            Text("Пошук використовує публічні HTML-результати Bing Images, Google Images і Yahoo Images без платного API. Фото та біометричні вектори не надсилаються пошуковикам; лише текстовий запит. PRIME завантажує до 20 доступних зображень і порівнює їх локально.", color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f), fontSize = 10.sp)
             Button(
                 onClick = { runInternetFaceSearch() },
-                enabled = !working && queryBitmap != null && modelsReady && internetQuery.isNotBlank() && internetConsent,
+                enabled = queryBitmap != null && internetQuery.isNotBlank() && !working,
                 modifier = Modifier.fillMaxWidth()
-            ) { Text(if (working) "ПОШУК / ПОРІВНЯННЯ…" else "ШУКАТИ ОБЛИЧЧЯ В ІНТЕРНЕТІ") }
+            ) { Text(if (working) "ШУКАЮ ЗОБРАЖЕННЯ…" else "ЗНАЙТИ ПУБЛІЧНІ ЗОБРАЖЕННЯ") }
+            Button(
+                onClick = { openVisualImageSearch() },
+                enabled = queryBitmap != null && !working,
+                modifier = Modifier.fillMaxWidth()
+            ) { Text("ВІДКРИТИ ЗОВНІШНІЙ ПОШУК ЗА ФОТО") }
             if (internetMatches.isNotEmpty()) {
                 Text("ЗНАЙДЕНІ ПУБЛІЧНІ ЗОБРАЖЕННЯ", color = MaterialTheme.colorScheme.primary, fontSize = 14.sp)
                 internetMatches.forEachIndexed { index, item ->
@@ -577,7 +646,7 @@ fun FaceSearchScreen() {
                             contentScale = ContentScale.Crop,
                             modifier = Modifier.fillMaxWidth().height(150.dp).clip(RoundedCornerShape(8.dp))
                         )
-                        Text("${index + 1}. Косинусна схожість: ${"%.3f".format(item.similarity)} · облич: ${item.faceCount}", color = MaterialTheme.colorScheme.primary, fontSize = 12.sp)
+                        Text("${index + 1}. Візуальна схожість зображення: ${(item.similarity * 100).toInt()}%", color = MaterialTheme.colorScheme.primary, fontSize = 12.sp)
                         Text(item.title, color = MaterialTheme.colorScheme.onSurface, fontSize = 11.sp, maxLines = 2)
                         Text(item.pageUrl ?: item.imageUrl, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f), fontSize = 9.sp, maxLines = 2)
                     }

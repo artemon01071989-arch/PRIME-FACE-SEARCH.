@@ -371,6 +371,7 @@ fun FaceSearchScreen() {
                 status = "Пошуковики повернули ${candidates.size} кандидатів. Починаю локальну перевірку облич…";
                 val matches = mutableListOf<InternetFaceMatch>()
                 var rejected = 0
+                var firstCandidateError: String? = null
                 for ((index, candidate) in candidates.take(20).withIndex()) {
                     try {
                         val match = withContext(Dispatchers.IO) {
@@ -412,14 +413,16 @@ fun FaceSearchScreen() {
                         rejected++
                         // Keep a useful, bounded diagnostic instead of silently hiding
                         // every HTTP/TLS/timeout failure behind a rejected counter.
-                        if (rejected == 1) {
-                            status = "Перший кандидат недоступний: ${e.javaClass.simpleName}: ${e.message ?: "без деталей"}. Продовжую перевірку…"
+                        if (firstCandidateError == null) {
+                            firstCandidateError = "${e.javaClass.simpleName}: ${e.message ?: "без деталей"}"
                         }
                     }
                     status = "Перевірено ${index + 1}/${minOf(candidates.size, 20)} зображень · знайдено облич: ${matches.size} · відхилено: $rejected"
                 }
                 internetMatches = matches.sortedByDescending { it.similarity }
-                status = "Пошук завершено: отримано ${candidates.size} кандидатів, локально перевірено ${minOf(candidates.size, 20)}, знайдено з обличчями ${matches.size}. Відхилено/недоступно: $rejected. Це не підтвердження особи."
+                status = "Пошук завершено: отримано ${candidates.size} кандидатів, локально перевірено ${minOf(candidates.size, 20)}, знайдено з обличчями ${matches.size}. Відхилено/недоступно: $rejected. " +
+                    (firstCandidateError?.let { "Приклад помилки завантаження: $it. " } ?: "") +
+                    "Це не підтвердження особи."
             } catch (e: OutOfMemoryError) {
                 error = "Недостатньо пам’яті. Пошук зупинено; спробуйте зображення меншого розміру."
                 status = "Інтернет-пошук перервано."

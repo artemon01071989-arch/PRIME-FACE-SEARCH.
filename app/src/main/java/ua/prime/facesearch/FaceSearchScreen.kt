@@ -352,7 +352,7 @@ fun FaceSearchScreen() {
         working = true
         error = null
         internetMatches = emptyList()
-        status = "Пошук публічних зображень у Bing Images HTML без API…"
+        status = "Пошук публічних зображень через Bing Images і Google Images (без API)…"
         scope.launch {
             try {
                 val referenceFaces = withContext(Dispatchers.IO) {
@@ -360,10 +360,15 @@ fun FaceSearchScreen() {
                 }
                 require(referenceFaces.isNotEmpty()) { "На еталонному фото не знайдено обличчя." }
                 val (candidates, sourceStatuses) = SearchAggregator.searchImages(submittedQuery)
-                val sourceStatus = sourceStatuses.firstOrNull()
                 if (candidates.isEmpty()) {
-                    throw IllegalStateException(sourceStatus?.errorMessage ?: "Bing Images не повернув доступних зображень.")
+                    val details = sourceStatuses.mapNotNull { status ->
+                        status.errorMessage?.let { "${status.sourceName}: $it" }
+                    }.distinct().joinToString(" · ")
+                    throw IllegalStateException(
+                        details.ifBlank { "Bing Images і Google Images не повернули доступних зображень. Перевірте інтернет-з’єднання або повторіть спробу." }
+                    )
                 }
+                status = "Пошуковики повернули ${candidates.size} кандидатів. Починаю локальну перевірку облич…";
                 val matches = mutableListOf<InternetFaceMatch>()
                 var rejected = 0
                 for ((index, candidate) in candidates.take(20).withIndex()) {
@@ -405,8 +410,13 @@ fun FaceSearchScreen() {
                         if (match != null) matches.add(match) else rejected++
                     } catch (e: Exception) {
                         rejected++
+                        // Keep a useful, bounded diagnostic instead of silently hiding
+                        // every HTTP/TLS/timeout failure behind a rejected counter.
+                        if (rejected == 1) {
+                            status = "Перший кандидат недоступний: ${e.javaClass.simpleName}: ${e.message ?: "без деталей"}. Продовжую перевірку…"
+                        }
                     }
-                    status = "Перевірено ${index + 1}/${minOf(candidates.size, 20)} зображень · знайдено облич: ${matches.size}"
+                    status = "Перевірено ${index + 1}/${minOf(candidates.size, 20)} зображень · знайдено облич: ${matches.size} · відхилено: $rejected"
                 }
                 internetMatches = matches.sortedByDescending { it.similarity }
                 status = "Пошук завершено: отримано ${candidates.size} кандидатів, локально перевірено ${minOf(candidates.size, 20)}, знайдено з обличчями ${matches.size}. Відхилено/недоступно: $rejected. Це не підтвердження особи."
@@ -414,8 +424,8 @@ fun FaceSearchScreen() {
                 error = "Недостатньо пам’яті. Пошук зупинено; спробуйте зображення меншого розміру."
                 status = "Інтернет-пошук перервано."
             } catch (e: Exception) {
-                error = e.message ?: "Не вдалося виконати пошук зображень."
-                status = "Інтернет-пошук не завершився."
+                error = "${e.javaClass.simpleName}: ${e.message ?: "Не вдалося виконати пошук зображень."}"
+                status = "Інтернет-пошук не завершився. Перевірте повідомлення про помилку вище."
             } finally {
                 working = false
             }

@@ -85,6 +85,15 @@ jobs:
       - name: Run unit tests
         run: ./gradlew --no-daemon testDebugUnitTest --stacktrace
 
+      - name: Run Android model inference smoke test
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          profile: pixel_2
+          disable-animations: true
+          script: ./gradlew --no-daemon :app:connectedDebugAndroidTest --stacktrace
+
       - name: Build debug and release APKs
         run: ./gradlew --no-daemon assembleDebug assembleRelease --stacktrace
 

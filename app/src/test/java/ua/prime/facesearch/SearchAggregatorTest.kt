@@ -154,6 +154,24 @@ class SearchAggregatorTest {
     }
 
     @Test
+    fun detectsCaptchaChallengeInsteadOfReportingNoResults() {
+        val document = Jsoup.parse("<html><head><title>CAPTCHA</title></head><body>Verify you are human</body></html>")
+        assertTrue(SearchAggregator.challengeMessage(document)?.contains("CAPTCHA") == true)
+    }
+
+    @Test
+    fun detectsSearchEngineRateProtection() {
+        val document = Jsoup.parse("<html><body>We detected unusual traffic from your network</body></html>")
+        assertTrue(SearchAggregator.challengeMessage(document)?.contains("обмежив") == true)
+    }
+
+    @Test
+    fun ordinaryEmptyPageIsNotMisclassifiedAsCaptcha() {
+        val document = Jsoup.parse("<html><head><title>Search</title></head><body>No results found</body></html>")
+        assertEquals(null, SearchAggregator.challengeMessage(document))
+    }
+
+    @Test
     fun socialSearchUsesPublicSiteRestrictedQuery() {
         val source = SearchAggregator.sources.first { it.name == "Reddit · Bing" }
         val url = SearchAggregator.buildUrl(source, "site:${source.siteDomain} public profile")

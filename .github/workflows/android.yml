@@ -11,11 +11,14 @@ on:
       - fix/face-compare-and-image-download
       - fix/runtime-model-inference-self-test
       - feat/safe-reverse-image-share
+      - feat/restore-internet-image-search
   pull_request:
     branches:
       - main
       - fix/ci-setup
       - fix/runtime-model-inference-self-test
+      - feat/safe-reverse-image-share
+      - feat/restore-internet-image-search
   workflow_dispatch:
 
 concurrency:

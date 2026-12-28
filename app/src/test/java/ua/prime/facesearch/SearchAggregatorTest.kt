@@ -221,4 +221,38 @@ class SearchAggregatorTest {
         assertEquals(SearchResultType.PHOTO, results.single().type)
     }
 
+    @Test
+    fun parsesTermSearchImageResultsAndKeepsSourcePage() {
+        val json = """
+            {
+              "results": [
+                {
+                  "title": "Public image result",
+                  "url": "https://example.org/person",
+                  "thumbnail_src": "https://cdn.example.org/photo.webp",
+                  "engine": "searxng"
+                }
+              ]
+            }
+        """.trimIndent()
+        val results = SearchAggregator.parseTermSearch(json)
+        assertEquals(1, results.size)
+        assertEquals("https://cdn.example.org/photo.webp", results.single().url)
+        assertEquals("https://example.org/person", results.single().snippet)
+        assertEquals(SearchResultType.PHOTO, results.single().type)
+    }
+
+    @Test
+    fun termSearchParserRejectsNonHttpsAndPageOnlyResults() {
+        val json = """
+            {
+              "results": [
+                {"title":"Insecure thumbnail","url":"https://example.org/page","thumbnail_src":"http://cdn.example.org/photo.jpg"},
+                {"title":"Page without image","url":"https://example.org/profile"}
+              ]
+            }
+        """.trimIndent()
+        assertTrue(SearchAggregator.parseTermSearch(json).isEmpty())
+    }
+
 }

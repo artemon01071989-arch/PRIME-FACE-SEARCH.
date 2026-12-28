@@ -45,6 +45,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 import java.net.HttpURLConnection
+import java.net.InetAddress
+import java.net.Inet6Address
 import java.net.URL
 
 @Composable
@@ -619,12 +621,28 @@ fun FaceSearchScreen() {
     }
 }
 
+private fun requirePublicImageHost(host: String) {
+    val normalized = host.lowercase().trimEnd('.')
+    require(normalized !in setOf("localhost", "localhost.localdomain")) {
+        "Заборонено завантажувати з локального хоста."
+    }
+    val addresses = InetAddress.getAllByName(normalized)
+    require(addresses.isNotEmpty() && addresses.all { address ->
+        val bytes = address.address
+        val uniqueLocalV6 = address is Inet6Address && (bytes[0].toInt() and 0xfe) == 0xfc
+        !address.isAnyLocalAddress && !address.isLoopbackAddress &&
+            !address.isLinkLocalAddress && !address.isSiteLocalAddress &&
+            !address.isMulticastAddress && !uniqueLocalV6
+    }) { "Завантаження з приватних або локальних IP-адрес заборонено." }
+}
+
 private fun downloadFaceBitmap(rawUrl: String): Bitmap {
     var currentUrl = URL(rawUrl)
     require(currentUrl.protocol.equals("https", ignoreCase = true)) {
         "Для безпечного завантаження дозволені лише HTTPS-посилання."
     }
     require(currentUrl.host.isNotBlank() && currentUrl.userInfo == null) { "Некоректне посилання." }
+    requirePublicImageHost(currentUrl.host)
 
     var redirects = 0
     while (true) {
@@ -651,6 +669,7 @@ private fun downloadFaceBitmap(rawUrl: String): Bitmap {
                 require(redirectedUrl.host.isNotBlank() && redirectedUrl.userInfo == null) {
                     "Сервер повернув некоректну адресу перенаправлення."
                 }
+                requirePublicImageHost(redirectedUrl.host)
                 currentUrl = redirectedUrl
                 redirects++
                 continue

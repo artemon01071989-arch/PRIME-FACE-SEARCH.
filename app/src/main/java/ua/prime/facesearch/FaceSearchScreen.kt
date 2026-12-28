@@ -557,7 +557,7 @@ fun FaceSearchScreen() {
                 )
                 Text("Маю право або згоду на обробку зображень, які будуть знайдені.", color = MaterialTheme.colorScheme.onSurface, fontSize = 10.sp)
             }
-            Text("Пошук виконується через публічну HTML-сторінку Bing Images без API-ключа. Знайдені зображення порівнюються локально на телефоні.", color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f), fontSize = 10.sp)
+            Text("Пошук використовує публічні HTML-результати Bing Images, Google Images і Yahoo Images без платного API. Фото та біометричні вектори не надсилаються пошуковикам; лише текстовий запит. PRIME завантажує до 20 доступних зображень і порівнює їх локально.", color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f), fontSize = 10.sp)
             Button(
                 onClick = { runInternetFaceSearch() },
                 enabled = !working && queryBitmap != null && modelsReady && internetQuery.isNotBlank() && internetConsent,
@@ -686,8 +686,10 @@ private fun downloadFaceBitmap(rawUrl: String): Bitmap {
             connectTimeout = 15_000
             readTimeout = 30_000
             requestMethod = "GET"
-            setRequestProperty("User-Agent", "PRIME-FACE-SEARCH/1.0")
-            setRequestProperty("Accept", "image/jpeg,image/png,image/webp")
+            // Use a normal mobile browser UA; many public image hosts reject app-specific
+            // or empty user agents even when the image URL is publicly accessible.
+            setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 16; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36")
+            setRequestProperty("Accept", "image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8")
         }
         try {
             connection.connect()

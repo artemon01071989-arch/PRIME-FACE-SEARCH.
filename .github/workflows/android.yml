@@ -12,6 +12,7 @@ on:
       - fix/runtime-model-inference-self-test
       - feat/safe-reverse-image-share
       - feat/restore-internet-image-search
+      - feat/google-lens-image-search
   pull_request:
     branches:
       - main
@@ -19,6 +20,7 @@ on:
       - fix/runtime-model-inference-self-test
       - feat/safe-reverse-image-share
       - feat/restore-internet-image-search
+      - feat/google-lens-image-search
   workflow_dispatch:
 
 concurrency:

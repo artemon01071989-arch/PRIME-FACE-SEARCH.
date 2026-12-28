@@ -630,11 +630,17 @@ fun FaceSearchScreen() {
                 enabled = queryBitmap != null && internetQuery.isNotBlank() && !working,
                 modifier = Modifier.fillMaxWidth()
             ) { Text(if (working) "ШУКАЮ ЗОБРАЖЕННЯ…" else "ЗНАЙТИ ПУБЛІЧНІ ЗОБРАЖЕННЯ") }
-            Button(
-                onClick = { openVisualImageSearch() },
-                enabled = queryBitmap != null && !working,
-                modifier = Modifier.fillMaxWidth()
-            ) { Text("ВІДКРИТИ ЗОВНІШНІЙ ПОШУК ЗА ФОТО") }
+            FreeSearchToolsSection(
+                hasReference = queryBitmap != null && !working,
+                onShareReference = { openVisualImageSearch() },
+                onOpenService = { serviceUrl ->
+                    try {
+                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(serviceUrl)))
+                    } catch (e: Exception) {
+                        error = "Не вдалося відкрити зовнішній сервіс: ${e.message ?: e.javaClass.simpleName}"
+                    }
+                }
+            )
             if (internetSourceStatuses.isNotEmpty()) {
                 Text("ПІДСУМКИ ПОШУКОВИХ ДЖЕРЕЛ", color = MaterialTheme.colorScheme.primary, fontSize = 12.sp)
                 internetSourceStatuses.forEach { source ->

@@ -70,6 +70,10 @@ fun FaceSearchScreen() {
     var indexedPhotos by remember { mutableStateOf<List<IndexedPhoto>>(emptyList()) }
     var restoringLibrary by remember { mutableStateOf(true) }
     var hits by remember { mutableStateOf<List<IndexedFaceSearchHit>>(emptyList()) }
+    var webEndpoint by remember { mutableStateOf("") }
+    var webToken by remember { mutableStateOf("") }
+    var webCandidates by remember { mutableStateOf<List<WebFaceCandidate>>(emptyList()) }
+    var webPages by remember { mutableStateOf<List<WebDetectionPage>>(emptyList()) }
     var working by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var status by remember { mutableStateOf("Оберіть еталонне фото та додайте фотографії для локального пошуку.") }
@@ -329,6 +333,72 @@ fun FaceSearchScreen() {
         }
     }
 
+    fun runInternetFaceSearch() {
+        val reference = queryBitmap
+        if (reference == null) { error = "Спочатку виберіть еталонне фото."; return }
+        if (!modelsReady) { error = "Моделі SCRFD-10G / AdaFace IR-50 ще не готові."; return }
+        if (webEndpoint.isBlank() || webToken.isBlank()) {
+            error = "Вкажіть HTTPS-адресу свого Cloud Run сервера та токен доступу."
+            return
+        }
+        scope.launch {
+            working = true
+            error = null
+            webCandidates = emptyList()
+            webPages = emptyList()
+            status = "Надсилання еталонного фото до Google Cloud Vision Web Detection…"
+            try {
+                val referenceAnalysis = withContext(Dispatchers.IO) {
+                    queryAnalysis ?: LocalFaceAnalyzer.analyze(context.applicationContext, reference)
+                }
+                queryAnalysis = referenceAnalysis
+                require(referenceAnalysis.faces.isNotEmpty()) {
+                    "На еталонному фото не знайдено обличчя. Інтернет-пошук не запущено."
+                }
+                val response = withContext(Dispatchers.IO) {
+                    GoogleWebDetectionClient.search(reference, webEndpoint, webToken)
+                }
+                webPages = response.pages
+                status = "Google повернув ${response.images.size} зображень і ${response.pages.size} сторінок. Перевіряю доступні зображення локально…"
+                val pageByImage = response.pages.flatMap { page ->
+                    page.matchingImages.map { it to page.url }
+                }.toMap()
+                val checked = mutableListOf<WebFaceCandidate>()
+                for ((index, candidate) in response.images.take(20).withIndex()) {
+                    try {
+                        val candidateResult = withContext(Dispatchers.IO) {
+                            val image = downloadFaceBitmap(candidate.url)
+                            try {
+                                val analysis = LocalFaceAnalyzer.analyze(context.applicationContext, image)
+                                val best = if (analysis.faces.isEmpty()) 0.0 else {
+                                    referenceAnalysis.faces.maxOf { query ->
+                                        analysis.faces.maxOf { found ->
+                                            LocalFaceAnalyzer.cosineSimilarity(query.embedding, found.embedding)
+                                        }
+                                    }
+                                }
+                                WebFaceCandidate(candidate.url, pageByImage[candidate.url], candidate.matchType, analysis.faces.size, best)
+                            } finally { image.recycle() }
+                        }
+                        checked += candidateResult
+                    } catch (_: Exception) {
+                        // Removed, blocked, oversized or unsupported public images are skipped.
+                    } catch (_: OutOfMemoryError) {
+                        status = "Перевірку зупинено через нестачу пам’яті."
+                        break
+                    }
+                    status = "Перевірено ${index + 1}/${minOf(response.images.size, 20)} публічних зображень…"
+                }
+                webCandidates = checked.sortedByDescending { it.similarity }
+                val withFaces = checked.count { it.faceCount > 0 }
+                status = "Інтернет-пошук завершено: ${response.pages.size} сторінок, ${response.images.size} зображень отримано, локально перевірено ${checked.size}, облич виявлено у $withFaces. Це не підтвердження особи."
+            } catch (e: Exception) {
+                error = e.message ?: "Помилка інтернет-пошуку."
+                status = "Інтернет-пошук не завершився."
+            } finally { working = false }
+        }
+    }
+
     fun runComparison() {
         val first = queryBitmap
         val second = comparisonBitmap
@@ -448,8 +518,36 @@ fun FaceSearchScreen() {
                 fontSize = 11.sp
             )
 
+            Spacer(Modifier.height(14.dp))
+            Text("3. ІНТЕРНЕТ-ПОШУК ЗОБРАЖЕННЯ", color = MaterialTheme.colorScheme.primary, fontSize = 13.sp)
+            Text("Еталонне фото буде передано Google Cloud Vision через ваш захищений сервер. Google повертає візуальні збіги та сторінки, а PRIME перевіряє до 20 отриманих зображень локально через SCRFD/AdaFace. Це не пошук особи й не підтвердження ідентичності.", color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.78f), fontSize = 11.sp)
+            OutlinedTextField(value = webEndpoint, onValueChange = { webEndpoint = it }, label = { Text("HTTPS URL Cloud Run сервера") }, placeholder = { Text("https://your-service-xxxxx-ew.a.run.app") }, singleLine = true, enabled = !working, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(value = webToken, onValueChange = { webToken = it }, label = { Text("Токен доступу до сервера") }, singleLine = true, enabled = !working, visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
+            Text("Токен зберігається лише в оперативній пам’яті екрана та очищається після закриття додатка.", color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f), fontSize = 10.sp)
+            Button(onClick = { runInternetFaceSearch() }, enabled = !working && queryBitmap != null && modelsReady, modifier = Modifier.fillMaxWidth()) { Text(if (working) "ПОШУК / ПЕРЕВІРКА…" else "ШУКАТИ В ІНТЕРНЕТІ") }
+            if (webCandidates.isNotEmpty()) {
+                Text("ЗНАЙДЕНІ ПУБЛІЧНІ ЗОБРАЖЕННЯ", color = MaterialTheme.colorScheme.primary, fontSize = 14.sp)
+                webCandidates.forEachIndexed { index, item ->
+                    Column(modifier = Modifier.fillMaxWidth().clickable {
+                        val target = item.pageUrl ?: item.imageUrl
+                        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(target))) }
+                            .onFailure { error = "Не вдалося відкрити посилання: ${it.message}" }
+                    }.padding(vertical = 6.dp)) {
+                        Text("${index + 1}. ${item.matchType.uppercase()} · облич: ${item.faceCount} · локальна схожість: ${(item.similarity * 100).roundToInt().coerceIn(0, 100)}%", color = MaterialTheme.colorScheme.primary, fontSize = 12.sp)
+                        Text(item.pageUrl ?: item.imageUrl, color = MaterialTheme.colorScheme.onSurface, fontSize = 10.sp, maxLines = 2)
+                    }
+                }
+            }
+            if (webPages.isNotEmpty()) {
+                Text("СТОРІНКИ-ДЖЕРЕЛА", color = MaterialTheme.colorScheme.primary, fontSize = 13.sp)
+                webPages.forEach { page ->
+                    Text(page.title.ifBlank { page.url }, color = MaterialTheme.colorScheme.primary, fontSize = 11.sp,
+                        modifier = Modifier.fillMaxWidth().clickable { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(page.url))) } }.padding(vertical = 4.dp))
+                }
+            }
+
             Spacer(Modifier.height(12.dp))
-            Text("3. ПОРІВНЯННЯ ДВОХ ФОТО", color = MaterialTheme.colorScheme.primary, fontSize = 13.sp)
+            Text("4. ПОРІВНЯННЯ ДВОХ ФОТО", color = MaterialTheme.colorScheme.primary, fontSize = 13.sp)
             Button(onClick = { comparisonPicker.launch(arrayOf("image/*")) }, enabled = !working, modifier = Modifier.fillMaxWidth()) { Text("ВИБРАТИ ДРУГЕ ФОТО") }
             if (comparisonBitmap != null || comparisonUri != null) {
                 AsyncImage(

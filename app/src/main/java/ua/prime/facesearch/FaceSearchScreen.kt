@@ -76,8 +76,9 @@ fun FaceSearchScreen() {
     var comparisonAnalysis by remember { mutableStateOf<LocalFaceAnalysis?>(null) }
     var comparisonReport by remember { mutableStateOf<FaceComparisonReport?>(null) }
 
-    var internetQuery by remember { mutableStateOf("") }
+    var serpApiKey by remember { mutableStateOf("") }
     var internetConsent by remember { mutableStateOf(false) }
+    var internetUploadConsent by remember { mutableStateOf(false) }
     var internetMatches by remember { mutableStateOf<List<InternetFaceMatch>>(emptyList()) }
     var indexedPhotos by remember { mutableStateOf<List<IndexedPhoto>>(emptyList()) }
     var restoringLibrary by remember { mutableStateOf(true) }
@@ -343,36 +344,34 @@ fun FaceSearchScreen() {
 
     fun runInternetFaceSearch() {
         val reference = queryBitmap
-        val submittedQuery = internetQuery.trim()
+        val apiKey = serpApiKey.trim()
         if (reference == null) { error = "Спочатку виберіть еталонне фото."; return }
-        if (submittedQuery.isBlank()) { error = "Введіть текст для пошуку публічних зображень (наприклад, ім’я або опис)."; return }
+        if (apiKey.isBlank()) { error = "Введіть API-ключ SerpApi. Ключ не зберігається після закриття екрана."; return }
         if (!modelsReady) { error = "Моделі SCRFD-10G / AdaFace IR-50 ще не готові."; return }
-        if (!internetConsent) { error = "Підтвердіть право або згоду на локальне порівняння знайдених публічних зображень."; return }
+        if (!internetConsent) { error = "Підтвердіть право або згоду на обробку кандидатних зображень."; return }
+        if (!internetUploadConsent) { error = "Підтвердіть передавання еталонного фото до SerpApi для пошуку Google Lens."; return }
         if (working) return
         working = true
         error = null
         internetMatches = emptyList()
-        status = "Пошук публічних зображень через Bing Images, Google Images і Yahoo Images (без платного API)…"
+        status = "Передавання еталонного фото до SerpApi та пошук Google Lens…"
         scope.launch {
             try {
                 val referenceFaces = withContext(Dispatchers.IO) {
                     LocalFaceAnalyzer.analyze(context.applicationContext, reference).faces
                 }
                 require(referenceFaces.isNotEmpty()) { "На еталонному фото не знайдено обличчя." }
-                val (candidates, sourceStatuses) = SearchAggregator.searchImages(submittedQuery)
-                if (candidates.isEmpty()) {
-                    val details = sourceStatuses.mapNotNull { status ->
-                        status.errorMessage?.let { "${status.sourceName}: $it" }
-                    }.distinct().joinToString(" · ")
-                    throw IllegalStateException(
-                        details.ifBlank { "Bing Images і Google Images не повернули доступних зображень. Перевірте інтернет-з’єднання або повторіть спробу." }
-                    )
+                val candidates = withContext(Dispatchers.IO) {
+                    GoogleLensSearch.search(reference, apiKey)
                 }
-                status = "Пошуковики повернули ${candidates.size} кандидатів. Починаю локальну перевірку облич…";
+                if (candidates.isEmpty()) {
+                    throw IllegalStateException("Google Lens не повернув доступних візуальних збігів.")
+                }
+                status = "Google Lens повернув ${candidates.size} кандидатів. Починаю локальну перевірку облич…"
                 val matches = mutableListOf<InternetFaceMatch>()
                 var rejected = 0
                 var firstCandidateError: String? = null
-                for ((index, candidate) in candidates.take(20).withIndex()) {
+                for ((index, candidate) in candidates.take(50).withIndex()) {
                     try {
                         val match = withContext(Dispatchers.IO) {
                             val bitmap = downloadFaceBitmap(candidate.url)
@@ -397,7 +396,7 @@ fun FaceSearchScreen() {
                                     }
                                     InternetFaceMatch(
                                         imageUrl = candidate.url,
-                                        pageUrl = candidate.snippet?.takeIf { it.startsWith("https://", true) },
+                                        pageUrl = candidate.snippet,
                                         title = candidate.title,
                                         preview = preview,
                                         similarity = best.coerceIn(-1.0, 1.0),
@@ -411,23 +410,21 @@ fun FaceSearchScreen() {
                         if (match != null) matches.add(match) else rejected++
                     } catch (e: Exception) {
                         rejected++
-                        // Keep a useful, bounded diagnostic instead of silently hiding
-                        // every HTTP/TLS/timeout failure behind a rejected counter.
                         if (firstCandidateError == null) {
                             firstCandidateError = "${e.javaClass.simpleName}: ${e.message ?: "без деталей"}"
                         }
                     }
-                    status = "Перевірено ${index + 1}/${minOf(candidates.size, 20)} зображень · знайдено облич: ${matches.size} · відхилено: $rejected"
+                    status = "Перевірено ${index + 1}/${minOf(candidates.size, 50)} зображень · знайдено облич: ${matches.size} · відхилено: $rejected"
                 }
                 internetMatches = matches.sortedByDescending { it.similarity }
-                status = "Пошук завершено: отримано ${candidates.size} кандидатів, локально перевірено ${minOf(candidates.size, 20)}, знайдено з обличчями ${matches.size}. Відхилено/недоступно: $rejected. " +
-                    (firstCandidateError?.let { "Приклад помилки завантаження: $it. " } ?: "") +
-                    "Це не підтвердження особи."
+                status = "Google Lens: отримано ${candidates.size} візуальних кандидатів, локально перевірено ${minOf(candidates.size, 50)}, знайдено з обличчями ${matches.size}. Недоступно/відхилено: $rejected. " +
+                    (firstCandidateError?.let { "Приклад помилки: $it. " } ?: "") +
+                    "Схожість не підтверджує особу; це не повне сканування всього інтернету."
             } catch (e: OutOfMemoryError) {
                 error = "Недостатньо пам’яті. Пошук зупинено; спробуйте зображення меншого розміру."
                 status = "Інтернет-пошук перервано."
             } catch (e: Exception) {
-                error = "${e.javaClass.simpleName}: ${e.message ?: "Не вдалося виконати пошук зображень."}"
+                error = "${e.javaClass.simpleName}: ${e.message ?: "Не вдалося виконати Google Lens пошук."}"
                 status = "Інтернет-пошук не завершився. Перевірте повідомлення про помилку вище."
             } finally {
                 working = false
@@ -541,28 +538,37 @@ fun FaceSearchScreen() {
             Spacer(Modifier.height(12.dp))
             Text("3. ПОШУК ПУБЛІЧНИХ ЗОБРАЖЕНЬ В ІНТЕРНЕТІ", color = MaterialTheme.colorScheme.primary, fontSize = 13.sp)
             OutlinedTextField(
-                value = internetQuery,
-                onValueChange = { internetQuery = it },
-                label = { Text("Текст пошуку зображень") },
-                placeholder = { Text("Ім’я, опис або ключові слова") },
+                value = serpApiKey,
+                onValueChange = { serpApiKey = it },
+                label = { Text("Особистий API-ключ SerpApi") },
+                placeholder = { Text("Вставте ключ із serpapi.com") },
+                visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
                 singleLine = true,
                 enabled = !working,
                 modifier = Modifier.fillMaxWidth()
             )
             Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                 androidx.compose.material3.Checkbox(
+                    checked = internetUploadConsent,
+                    onCheckedChange = { internetUploadConsent = it },
+                    enabled = !working
+                )
+                Text("Дозволяю передати еталонне фото до SerpApi для пошуку Google Lens.", color = MaterialTheme.colorScheme.onSurface, fontSize = 10.sp)
+            }
+            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                androidx.compose.material3.Checkbox(
                     checked = internetConsent,
                     onCheckedChange = { internetConsent = it },
                     enabled = !working
                 )
-                Text("Маю право або згоду на обробку зображень, які будуть знайдені.", color = MaterialTheme.colorScheme.onSurface, fontSize = 10.sp)
+                Text("Маю право або згоду на обробку знайдених кандидатних зображень.", color = MaterialTheme.colorScheme.onSurface, fontSize = 10.sp)
             }
-            Text("Пошук використовує публічні HTML-результати Bing Images, Google Images і Yahoo Images без платного API. Фото та біометричні вектори не надсилаються пошуковикам; лише текстовий запит. PRIME завантажує до 20 доступних зображень і порівнює їх локально.", color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f), fontSize = 10.sp)
+            Text("PRIME надсилає еталонне фото до SerpApi Image API (JPEG до 500 КБ), а потім запитує Google Lens Visual Matches. SerpApi повідомляє, що завантажені фото зберігаються до 30 днів для налагодження; image_id діє 10 хвилин. Пошук використовує ліміт API-ключа (безкоштовний тариф зараз має 250 пошуків/місяць). Фото не зберігається в PRIME як хмарна копія. Результати перевіряються SCRFD/AdaFace локально. Це пошук за індексом Google Lens, а не повне сканування всього інтернету.", color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f), fontSize = 10.sp)
             Button(
                 onClick = { runInternetFaceSearch() },
-                enabled = !working && queryBitmap != null && modelsReady && internetQuery.isNotBlank() && internetConsent,
+                enabled = !working && queryBitmap != null && modelsReady && serpApiKey.isNotBlank() && internetConsent && internetUploadConsent,
                 modifier = Modifier.fillMaxWidth()
-            ) { Text(if (working) "ПОШУК / ПОРІВНЯННЯ…" else "ШУКАТИ ОБЛИЧЧЯ В ІНТЕРНЕТІ") }
+            ) { Text(if (working) "ПОШУК / ПОРІВНЯННЯ…" else "ШУКАТИ ЗА ЕТАЛОННИМ ФОТО (GOOGLE LENS)") }
             if (internetMatches.isNotEmpty()) {
                 Text("ЗНАЙДЕНІ ПУБЛІЧНІ ЗОБРАЖЕННЯ", color = MaterialTheme.colorScheme.primary, fontSize = 14.sp)
                 internetMatches.forEachIndexed { index, item ->

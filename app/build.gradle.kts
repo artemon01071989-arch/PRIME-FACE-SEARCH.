@@ -122,8 +122,8 @@ tasks.matching { it.name.startsWith("merge") && it.name.endsWith("Assets") }.con
     dependsOn(downloadFaceModels)
 }
 
-// Lint's release model also reads the generated assets directory. Declare the
-// producer dependency explicitly so Gradle 8.9 does not fail task validation.
-tasks.matching { it.name.endsWith("LintVitalReportModel") }.configureEach {
+// Release lint analyzes the generated assets directory too. The actual AGP task
+// is lintVitalAnalyzeRelease (not LintVitalReportModel); wire its producer explicitly.
+tasks.matching { it.name.startsWith("lintVital") && it.name.endsWith("AnalyzeRelease") }.configureEach {
     dependsOn(downloadFaceModels)
 }

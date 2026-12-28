@@ -60,12 +60,18 @@ object PublicImageSearch {
             results.mapNotNull { item ->
                 val bitmap = downloadWithRetry(item.url) ?: return@mapNotNull null
                 try {
-                    val pipeline = LocalFaceAnalyzer.prepareAndGetPipeline(context)
-                    val analysis = pipeline.process(bitmap)
+                    val analysis = LocalFaceAnalyzer.analyze(context, bitmap)
                     item.copy(
                         thumbnail = bitmap,
-                        faces = analysis.faces.map { 
-                            ScrfdDetection(it.x, it.y, it.x + it.width, it.y + it.height, it.confidence, emptyList()) 
+                        faces = analysis.faces.map { face ->
+                            ScrfdDetection(
+                                face.x,
+                                face.y,
+                                face.x + face.width,
+                                face.y + face.height,
+                                face.confidence,
+                                emptyList()
+                            )
                         }
                     )
                 } catch (e: Exception) {

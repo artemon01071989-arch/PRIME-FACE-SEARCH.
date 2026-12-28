@@ -125,10 +125,10 @@ object SearchAggregator {
                             }
                             val responseBody = response.body?.string()
                                 ?: throw IllegalStateException("Порожня відповідь пошукової системи.")
+                            val document = Jsoup.parse(responseBody, response.request.url.toString())
                             val parsed = if (source.parser == "TermSearch") {
                                 parseTermSearch(responseBody)
                             } else {
-                                val document = Jsoup.parse(responseBody, response.request.url.toString())
                                 when (source.parser) {
                                 "DuckDuckGo" -> parseDuckDuckGo(document)
                                 "Bing" -> parseBing(document)

@@ -46,6 +46,14 @@ import kotlin.math.roundToInt
 import java.net.HttpURLConnection
 import java.net.URL
 
+private data class InternetFaceMatch(
+    val imageUrl: String,
+    val pageUrl: String?,
+    val title: String,
+    val similarity: Double,
+    val faceCount: Int
+)
+
 @Composable
 fun FaceSearchScreen() {
     val context = LocalContext.current
@@ -67,6 +75,9 @@ fun FaceSearchScreen() {
     var comparisonAnalysis by remember { mutableStateOf<LocalFaceAnalysis?>(null) }
     var comparisonReport by remember { mutableStateOf<FaceComparisonReport?>(null) }
 
+    var internetQuery by remember { mutableStateOf("") }
+    var internetConsent by remember { mutableStateOf(false) }
+    var internetMatches by remember { mutableStateOf<List<InternetFaceMatch>>(emptyList()) }
     var indexedPhotos by remember { mutableStateOf<List<IndexedPhoto>>(emptyList()) }
     var restoringLibrary by remember { mutableStateOf(true) }
     var hits by remember { mutableStateOf<List<IndexedFaceSearchHit>>(emptyList()) }
@@ -329,6 +340,75 @@ fun FaceSearchScreen() {
         }
     }
 
+    fun runInternetFaceSearch() {
+        val reference = queryBitmap
+        val submittedQuery = internetQuery.trim()
+        if (reference == null) { error = "Спочатку виберіть еталонне фото."; return }
+        if (submittedQuery.isBlank()) { error = "Введіть текст для пошуку публічних зображень (наприклад, ім’я або опис)."; return }
+        if (!modelsReady) { error = "Моделі SCRFD-10G / AdaFace IR-50 ще не готові."; return }
+        if (!internetConsent) { error = "Підтвердіть право або згоду на локальне порівняння знайдених публічних зображень."; return }
+        if (working) return
+        working = true
+        error = null
+        internetMatches = emptyList()
+        status = "Пошук публічних зображень у Bing Images HTML без API…"
+        scope.launch {
+            try {
+                val referenceFaces = withContext(Dispatchers.IO) {
+                    LocalFaceAnalyzer.analyze(context.applicationContext, reference).faces
+                }
+                require(referenceFaces.isNotEmpty()) { "На еталонному фото не знайдено обличчя." }
+                val (candidates, sourceStatuses) = SearchAggregator.searchImages(submittedQuery)
+                val sourceStatus = sourceStatuses.firstOrNull()
+                if (candidates.isEmpty()) {
+                    throw IllegalStateException(sourceStatus?.errorMessage ?: "Bing Images не повернув доступних зображень.")
+                }
+                val matches = mutableListOf<InternetFaceMatch>()
+                var rejected = 0
+                for ((index, candidate) in candidates.take(20).withIndex()) {
+                    try {
+                        val match = withContext(Dispatchers.IO) {
+                            val bitmap = downloadFaceBitmap(candidate.url)
+                            try {
+                                val foundFaces = LocalFaceAnalyzer.analyze(context.applicationContext, bitmap).faces
+                                if (foundFaces.isEmpty()) null else {
+                                    val best = referenceFaces.maxOf { sourceFace ->
+                                        foundFaces.maxOf { foundFace ->
+                                            LocalFaceAnalyzer.cosineSimilarity(sourceFace.embedding, foundFace.embedding)
+                                        }
+                                    }
+                                    InternetFaceMatch(
+                                        imageUrl = candidate.url,
+                                        pageUrl = candidate.snippet?.takeIf { it.startsWith("https://", true) },
+                                        title = candidate.title,
+                                        similarity = best.coerceIn(-1.0, 1.0),
+                                        faceCount = foundFaces.size
+                                    )
+                                }
+                            } finally {
+                                bitmap.recycle()
+                            }
+                        }
+                        if (match != null) matches.add(match) else rejected++
+                    } catch (e: Exception) {
+                        rejected++
+                    }
+                    status = "Перевірено ${index + 1}/${minOf(candidates.size, 20)} зображень · знайдено облич: ${matches.size}"
+                }
+                internetMatches = matches.sortedByDescending { it.similarity }
+                status = "Пошук завершено: отримано ${candidates.size} кандидатів, локально перевірено ${minOf(candidates.size, 20)}, знайдено з обличчями ${matches.size}. Відхилено/недоступно: $rejected. Це не підтвердження особи."
+            } catch (e: OutOfMemoryError) {
+                error = "Недостатньо пам’яті. Пошук зупинено; спробуйте зображення меншого розміру."
+                status = "Інтернет-пошук перервано."
+            } catch (e: Exception) {
+                error = e.message ?: "Не вдалося виконати пошук зображень."
+                status = "Інтернет-пошук не завершився."
+            } finally {
+                working = false
+            }
+        }
+    }
+
     fun runComparison() {
         val first = queryBitmap
         val second = comparisonBitmap
@@ -433,7 +513,53 @@ fun FaceSearchScreen() {
             }
 
             Spacer(Modifier.height(12.dp))
-            Text("3. ПОРІВНЯННЯ ДВОХ ФОТО", color = MaterialTheme.colorScheme.primary, fontSize = 13.sp)
+            Text("3. ПОШУК ПУБЛІЧНИХ ЗОБРАЖЕНЬ В ІНТЕРНЕТІ", color = MaterialTheme.colorScheme.primary, fontSize = 13.sp)
+            OutlinedTextField(
+                value = internetQuery,
+                onValueChange = { internetQuery = it },
+                label = { Text("Текст пошуку зображень") },
+                placeholder = { Text("Ім’я, опис або ключові слова") },
+                singleLine = true,
+                enabled = !working,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                androidx.compose.material3.Checkbox(
+                    checked = internetConsent,
+                    onCheckedChange = { internetConsent = it },
+                    enabled = !working
+                )
+                Text("Маю право або згоду на обробку зображень, які будуть знайдені.", color = MaterialTheme.colorScheme.onSurface, fontSize = 10.sp)
+            }
+            Text("Пошук виконується через публічну HTML-сторінку Bing Images без API-ключа. Знайдені зображення порівнюються локально на телефоні.", color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f), fontSize = 10.sp)
+            Button(
+                onClick = { runInternetFaceSearch() },
+                enabled = !working && queryBitmap != null && modelsReady && internetQuery.isNotBlank() && internetConsent,
+                modifier = Modifier.fillMaxWidth()
+            ) { Text(if (working) "ПОШУК / ПОРІВНЯННЯ…" else "ШУКАТИ ОБЛИЧЧЯ В ІНТЕРНЕТІ") }
+            if (internetMatches.isNotEmpty()) {
+                Text("ЗНАЙДЕНІ ПУБЛІЧНІ ЗОБРАЖЕННЯ", color = MaterialTheme.colorScheme.primary, fontSize = 14.sp)
+                internetMatches.forEachIndexed { index, item ->
+                    Column(modifier = Modifier.fillMaxWidth().clickable {
+                        val target = item.pageUrl ?: item.imageUrl
+                        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(target))) }
+                            .onFailure { error = "Не вдалося відкрити джерело: ${it.message}" }
+                    }.padding(vertical = 6.dp)) {
+                        AsyncImage(
+                            model = item.imageUrl,
+                            contentDescription = "Знайдене публічне зображення",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxWidth().height(150.dp).clip(RoundedCornerShape(8.dp))
+                        )
+                        Text("${index + 1}. Схожість: ${(item.similarity * 100).roundToInt().coerceIn(0, 100)}% · облич: ${item.faceCount}", color = MaterialTheme.colorScheme.primary, fontSize = 12.sp)
+                        Text(item.title, color = MaterialTheme.colorScheme.onSurface, fontSize = 11.sp, maxLines = 2)
+                        Text(item.pageUrl ?: item.imageUrl, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f), fontSize = 9.sp, maxLines = 2)
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(12.dp))
+            Text("4. ПОРІВНЯННЯ ДВОХ ФОТО", color = MaterialTheme.colorScheme.primary, fontSize = 13.sp)
             Button(onClick = { comparisonPicker.launch(arrayOf("image/*")) }, enabled = !working, modifier = Modifier.fillMaxWidth()) { Text("ВИБРАТИ ДРУГЕ ФОТО") }
             if (comparisonBitmap != null || comparisonUri != null) {
                 AsyncImage(
@@ -495,12 +621,36 @@ fun FaceSearchScreen() {
     }
 }
 
+private fun requirePublicImageHost(host: String) {
+    val normalized = host.lowercase().trimEnd('.')
+    require(normalized.isNotBlank() && normalized !in setOf("localhost", "localhost.localdomain")) {
+        "Заборонено завантажувати з локального хоста."
+    }
+    val addresses = java.net.InetAddress.getAllByName(normalized)
+    require(addresses.isNotEmpty() && addresses.all { address ->
+        val bytes = address.address
+        val privateV4 = bytes.size == 4 && (
+            (bytes[0].toInt() and 0xff) == 10 ||
+            (bytes[0].toInt() and 0xff) == 127 ||
+            ((bytes[0].toInt() and 0xff) == 169 && (bytes[1].toInt() and 0xff) == 254) ||
+            ((bytes[0].toInt() and 0xff) == 172 && (bytes[1].toInt() and 0xff) in 16..31) ||
+            ((bytes[0].toInt() and 0xff) == 192 && (bytes[1].toInt() and 0xff) == 168) ||
+            (bytes[0].toInt() and 0xff) == 0
+        )
+        val uniqueLocalV6 = bytes.size == 16 && (bytes[0].toInt() and 0xfe) == 0xfc
+        !address.isAnyLocalAddress && !address.isLoopbackAddress &&
+            !address.isLinkLocalAddress && !address.isSiteLocalAddress &&
+            !address.isMulticastAddress && !privateV4 && !uniqueLocalV6
+    }) { "Завантаження з приватних або локальних IP-адрес заборонено." }
+}
+
 private fun downloadFaceBitmap(rawUrl: String): Bitmap {
     var currentUrl = URL(rawUrl)
     require(currentUrl.protocol.equals("https", ignoreCase = true)) {
         "Для безпечного завантаження дозволені лише HTTPS-посилання."
     }
     require(currentUrl.host.isNotBlank() && currentUrl.userInfo == null) { "Некоректне посилання." }
+    requirePublicImageHost(currentUrl.host)
 
     var redirects = 0
     while (true) {
@@ -527,6 +677,7 @@ private fun downloadFaceBitmap(rawUrl: String): Bitmap {
                 require(redirectedUrl.host.isNotBlank() && redirectedUrl.userInfo == null) {
                     "Сервер повернув некоректну адресу перенаправлення."
                 }
+                requirePublicImageHost(redirectedUrl.host)
                 currentUrl = redirectedUrl
                 redirects++
                 continue

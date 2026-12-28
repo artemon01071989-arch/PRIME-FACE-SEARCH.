@@ -26,6 +26,7 @@ object TermSearchClient {
     private const val DEFAULT_BASE_URL = "http://localhost:3000"
     private const val CONNECT_TIMEOUT_MS = 3_500
     private const val READ_TIMEOUT_MS = 15_000
+    // Keep URL validation on java.net.URL.ref (the Java API name for a fragment).
 
     fun health(baseUrl: String = DEFAULT_BASE_URL): List<String> {
         val json = getJson(baseUrl, "/api/health")

@@ -35,6 +35,14 @@ object SearchAggregator {
         .followRedirects(true)
         .build()
 
+    // TermSearch is an optional Termux companion bound to loopback only.
+    // Short timeouts keep ordinary image search responsive when it is not installed/running.
+    private val termSearchClient = OkHttpClient.Builder()
+        .connectTimeout(700, TimeUnit.MILLISECONDS)
+        .readTimeout(1800, TimeUnit.MILLISECONDS)
+        .callTimeout(2500, TimeUnit.MILLISECONDS)
+        .build()
+
     // Social entries query public DuckDuckGo/Bing indexes with site: filters.
     private val webSources = listOf(
         SearchSource("DuckDuckGo", "https://html.duckduckgo.com/html/?q={query}"),
@@ -83,6 +91,11 @@ object SearchAggregator {
                 name = "Yahoo Images",
                 urlTemplate = "https://images.search.yahoo.com/search/images?p={query}",
                 parser = "Yahoo Images"
+            ),
+            SearchSource(
+                name = "TermSearch · Termux",
+                urlTemplate = "http://127.0.0.1:3000/api/search?q={query}&cat=images",
+                parser = "TermSearch"
             )
         )
         return searchSources(query, imageSources)
@@ -103,16 +116,20 @@ object SearchAggregator {
                         val request = Request.Builder()
                             .url(url)
                             .header("User-Agent", "Mozilla/5.0 (Linux; Android 16) AppleWebKit/537.36 Chrome/131.0 Mobile Safari/537.36")
-                            .header("Accept", "text/html,application/xhtml+xml")
+                            .header("Accept", if (source.parser == "TermSearch") "application/json" else "text/html,application/xhtml+xml")
                             .build()
-                        client.newCall(request).execute().use { response ->
+                        val sourceClient = if (source.parser == "TermSearch") termSearchClient else client
+                        sourceClient.newCall(request).execute().use { response ->
                             if (!response.isSuccessful) {
                                 throw IllegalStateException("HTTP ${response.code}")
                             }
-                            val html = response.body?.string()
+                            val responseBody = response.body?.string()
                                 ?: throw IllegalStateException("Порожня відповідь пошукової системи.")
-                            val document = Jsoup.parse(html, response.request.url.toString())
-                            val parsed = when (source.parser) {
+                            val parsed = if (source.parser == "TermSearch") {
+                                parseTermSearch(responseBody)
+                            } else {
+                                val document = Jsoup.parse(responseBody, response.request.url.toString())
+                                when (source.parser) {
                                 "DuckDuckGo" -> parseDuckDuckGo(document)
                                 "Bing" -> parseBing(document)
                                 "Bing Images" -> parseBingImages(document)
@@ -120,6 +137,7 @@ object SearchAggregator {
                                 "Yahoo Images" -> parseYahooImages(document)
                                 "Bing Videos" -> parseBingVideos(document)
                                 else -> emptyList()
+                                }
                             }
                             val items = parsed
                                 .filter { item -> source.siteDomain?.let { isFromDomain(item.url, it) } ?: true }
@@ -189,6 +207,49 @@ object SearchAggregator {
             val snippet = result.selectFirst("p")?.text()?.trim()
             SearchResultItem(url, title, "Bing", SearchResultType.PAGE, snippet = snippet)
         }.take(20)
+
+
+    /**
+     * Parses TermSearch's /api/search JSON response for its images category.
+     * Only HTTPS image thumbnails/originals are accepted; page URLs are retained
+     * separately as snippets. This is keyword image search, not face recognition.
+     */
+    internal fun parseTermSearch(json: String): List<SearchResultItem> {
+        val payload = runCatching { org.json.JSONObject(json) }.getOrNull()
+            ?: return emptyList()
+        val results = payload.optJSONArray("results") ?: return emptyList()
+        return (0 until results.length()).mapNotNull { index ->
+            val item = results.optJSONObject(index) ?: return@mapNotNull null
+            val pageUrl = item.optString("url").takeIf { it.isNotBlank() }
+            val imageUrl = sequenceOf(
+                item.optString("thumbnail_src"),
+                item.optString("thumbnail"),
+                item.optString("image_url"),
+                item.optString("imageUrl"),
+                item.optString("img_src")
+            ).firstOrNull { candidate ->
+                isSafeHttpsUrl(candidate)
+            } ?: pageUrl?.takeIf { candidate ->
+                isSafeHttpsUrl(candidate) &&
+                    candidate.substringBefore('?').substringBefore('#')
+                        .substringAfterLast('.', "").lowercase() in setOf("jpg", "jpeg", "png", "webp", "gif")
+            } ?: return@mapNotNull null
+            SearchResultItem(
+                url = imageUrl,
+                title = item.optString("title").ifBlank { "Зображення з TermSearch" },
+                source = "TermSearch · Termux",
+                type = SearchResultType.PHOTO,
+                publishedDate = item.optString("publishedDate").takeIf { it.isNotBlank() && it != "null" },
+                snippet = pageUrl?.takeIf { isSafeHttpsUrl(it) }
+            )
+        }.distinctBy { it.url.lowercase() }.take(30)
+    }
+
+    private fun isSafeHttpsUrl(raw: String): Boolean {
+        val uri = runCatching { java.net.URI(raw.trim()) }.getOrNull() ?: return false
+        return uri.scheme.equals("https", ignoreCase = true) &&
+            !uri.host.isNullOrBlank() && uri.userInfo == null
+    }
 
     internal fun parseBingImages(document: org.jsoup.nodes.Document): List<SearchResultItem> =
         document.select("a.iusc").mapNotNull { anchor ->

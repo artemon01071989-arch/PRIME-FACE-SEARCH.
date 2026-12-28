@@ -49,7 +49,7 @@ class FacePipeline private constructor(
         resized.getPixels(pixels, 0, resizedWidth, 0, 0, resizedWidth, resizedHeight)
         if (resized !== source) resized.recycle()
 
-        val input = FloatArray(3 * INPUT_SIZE * INPUT_SIZE)
+        val input = FloatArray(3 * INPUT_SIZE * INPUT_SIZE) { -127.5f / 128f }
         val plane = INPUT_SIZE * INPUT_SIZE
         for (y in 0 until resizedHeight) {
             for (x in 0 until resizedWidth) {

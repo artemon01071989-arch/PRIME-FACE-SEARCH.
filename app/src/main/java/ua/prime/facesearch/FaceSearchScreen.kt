@@ -1,6 +1,8 @@
 package ua.prime.facesearch
 
 import android.content.Context
+import android.content.ClipData
+import androidx.core.content.FileProvider
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -341,6 +343,57 @@ fun FaceSearchScreen() {
         }
     }
 
+    fun openVisualImageSearch() {
+        val reference = queryBitmap
+        val selectedUri = queryUri
+        if (reference == null) {
+            error = "Спочатку виберіть еталонне фото."
+            return
+        }
+        if (working) return
+        working = true
+        error = null
+        status = "Підготовка фото для візуального пошуку…"
+        scope.launch {
+            try {
+                val shareUri = withContext(Dispatchers.IO) {
+                    if (selectedUri != null) {
+                        selectedUri
+                    } else {
+                        val directory = java.io.File(context.cacheDir, "shared_images")
+                        check(directory.exists() || directory.mkdirs()) {
+                            "Не вдалося створити тимчасову папку для фото."
+                        }
+                        val file = java.io.File(directory, "reference_${System.currentTimeMillis()}.jpg")
+                        java.io.FileOutputStream(file).use { output ->
+                            check(reference.compress(Bitmap.CompressFormat.JPEG, 94, output)) {
+                                "Не вдалося підготувати JPEG-зображення."
+                            }
+                        }
+                        FileProvider.getUriForFile(
+                            context,
+                            "${context.packageName}.fileprovider",
+                            file
+                        )
+                    }
+                }
+                val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                    type = "image/*"
+                    putExtra(Intent.EXTRA_STREAM, shareUri)
+                    clipData = ClipData.newUri(context.contentResolver, "PRIME reference photo", shareUri)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                context.startActivity(Intent.createChooser(shareIntent, "Візуальний пошук фото"))
+                status = "Фото передано в меню сумісних застосунків. Виберіть Google/Lens або інший візуальний пошук, якщо він доступний. Результати відкриються поза PRIME."
+            } catch (e: Exception) {
+                error = "Не вдалося передати фото для візуального пошуку: ${e.message ?: e.javaClass.simpleName}"
+                status = "Передавання фото не виконано."
+            } finally {
+                working = false
+            }
+        }
+    }
+
     fun runInternetFaceSearch() {
         val reference = queryBitmap
         val submittedQuery = internetQuery.trim()
@@ -537,30 +590,17 @@ fun FaceSearchScreen() {
             }
 
             Spacer(Modifier.height(12.dp))
-            Text("3. ПОШУК ПУБЛІЧНИХ ЗОБРАЖЕНЬ БЕЗ API", color = MaterialTheme.colorScheme.primary, fontSize = 13.sp)
-            OutlinedTextField(
-                value = internetQuery,
-                onValueChange = { internetQuery = it },
-                label = { Text("Ім’я, опис або ключові слова") },
-                placeholder = { Text("Наприклад: ім’я, місто, подія") },
-                singleLine = true,
-                enabled = !working,
-                modifier = Modifier.fillMaxWidth()
+            Text("3. ВІЗУАЛЬНИЙ ПОШУК ЗА ФОТО", color = MaterialTheme.colorScheme.primary, fontSize = 13.sp)
+            Text(
+                "Передати саме вибране фото у сумісний застосунок для пошуку зображень. PRIME не завантажує еталон на власний сервер і не потребує API-ключа. Google Lens може бути доступний у списку застосунків, але його наявність залежить від пристрою. Результати показуються зовнішнім застосунком, а не автоматично в PRIME.",
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
+                fontSize = 10.sp
             )
-            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                androidx.compose.material3.Checkbox(
-                    checked = internetConsent,
-                    onCheckedChange = { internetConsent = it },
-                    enabled = !working
-                )
-                Text("Маю право або згоду на обробку знайдених кандидатних зображень.", color = MaterialTheme.colorScheme.onSurface, fontSize = 10.sp)
-            }
-            Text("Пошук працює без API-ключа через відкриті HTML-результати Bing Images, Google Images і Yahoo Images. Пошуковикам надсилаються лише введені слова — еталонне фото та біометричні вектори не завантажуються. PRIME завантажує до 30 доступних кандидатів і порівнює обличчя локально через SCRFD-10G/AdaFace IR-50. Це текстовий пошук з локальним ранжуванням облич, а не зворотний пошук за фото. CAPTCHA, обмеження та зміни сторінок можуть блокувати результати.", color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f), fontSize = 10.sp)
             Button(
-                onClick = { runInternetFaceSearch() },
-                enabled = !working && queryBitmap != null,
+                onClick = { openVisualImageSearch() },
+                enabled = queryBitmap != null && !working,
                 modifier = Modifier.fillMaxWidth()
-            ) { Text(if (working) "ПОШУК / ПОРІВНЯННЯ…" else "ШУКАТИ ПУБЛІЧНІ ФОТО БЕЗ API") }
+            ) { Text(if (working) "ПІДГОТОВКА ФОТО…" else "ШУКАТИ В ІНТЕРНЕТІ ЗА ФОТО") }
             if (internetMatches.isNotEmpty()) {
                 Text("ЗНАЙДЕНІ ПУБЛІЧНІ ЗОБРАЖЕННЯ", color = MaterialTheme.colorScheme.primary, fontSize = 14.sp)
                 internetMatches.forEachIndexed { index, item ->

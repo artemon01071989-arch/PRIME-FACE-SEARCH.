@@ -50,8 +50,16 @@ jobs:
       - name: Run unit tests
         run: ./gradlew --no-daemon testDebugUnitTest --stacktrace
 
-      - name: Build debug APK
-        run: ./gradlew --no-daemon assembleDebug --stacktrace
+      - name: Build debug and release APKs
+        run: ./gradlew --no-daemon assembleDebug assembleRelease --stacktrace
+
+      - name: Verify bundled face models in both APKs
+        run: |
+          for APK in app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/release/app-release-unsigned.apk; do
+            test -f "$APK"
+            unzip -l "$APK" | grep -q 'assets/det_10g.onnx'
+            unzip -l "$APK" | grep -q 'assets/adaface_ir_50.onnx'
+          done
 
       - name: Calculate APK SHA-256
         run: |

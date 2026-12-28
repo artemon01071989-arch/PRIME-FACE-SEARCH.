@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -72,6 +73,7 @@ fun FaceSearchScreen() {
     var hits by remember { mutableStateOf<List<IndexedFaceSearchHit>>(emptyList()) }
     var webEndpoint by remember { mutableStateOf("") }
     var webToken by remember { mutableStateOf("") }
+    var authorizedInternetMedia by remember { mutableStateOf(false) }
     var webCandidates by remember { mutableStateOf<List<WebFaceCandidate>>(emptyList()) }
     var webPages by remember { mutableStateOf<List<WebDetectionPage>>(emptyList()) }
     var working by remember { mutableStateOf(false) }
@@ -337,6 +339,10 @@ fun FaceSearchScreen() {
         val reference = queryBitmap
         if (reference == null) { error = "Спочатку виберіть еталонне фото."; return }
         if (!modelsReady) { error = "Моделі SCRFD-10G / AdaFace IR-50 ще не готові."; return }
+        if (!authorizedInternetMedia) {
+            error = "Підтвердіть, що маєте право обробляти зображення людей, які можуть бути знайдені."
+            return
+        }
         if (webEndpoint.isBlank() || webToken.isBlank()) {
             error = "Вкажіть HTTPS-адресу свого Cloud Run сервера та токен доступу."
             return
@@ -524,7 +530,11 @@ fun FaceSearchScreen() {
             OutlinedTextField(value = webEndpoint, onValueChange = { webEndpoint = it }, label = { Text("HTTPS URL Cloud Run сервера") }, placeholder = { Text("https://your-service-xxxxx-ew.a.run.app") }, singleLine = true, enabled = !working, modifier = Modifier.fillMaxWidth())
             OutlinedTextField(value = webToken, onValueChange = { webToken = it }, label = { Text("Токен доступу до сервера") }, singleLine = true, enabled = !working, visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
             Text("Токен зберігається лише в оперативній пам’яті екрана та очищається після закриття додатка.", color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f), fontSize = 10.sp)
-            Button(onClick = { runInternetFaceSearch() }, enabled = !working && queryBitmap != null && modelsReady, modifier = Modifier.fillMaxWidth()) { Text(if (working) "ПОШУК / ПЕРЕВІРКА…" else "ШУКАТИ В ІНТЕРНЕТІ") }
+            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                Checkbox(checked = authorizedInternetMedia, onCheckedChange = { authorizedInternetMedia = it }, enabled = !working)
+                Text("Підтверджую, що маю право або згоду на обробку зображень людей, які можуть бути знайдені.", color = MaterialTheme.colorScheme.onSurface, fontSize = 10.sp)
+            }
+            Button(onClick = { runInternetFaceSearch() }, enabled = !working && queryBitmap != null && modelsReady && authorizedInternetMedia, modifier = Modifier.fillMaxWidth()) { Text(if (working) "ПОШУК / ПЕРЕВІРКА…" else "ШУКАТИ В ІНТЕРНЕТІ") }
             if (webCandidates.isNotEmpty()) {
                 Text("ЗНАЙДЕНІ ПУБЛІЧНІ ЗОБРАЖЕННЯ", color = MaterialTheme.colorScheme.primary, fontSize = 14.sp)
                 webCandidates.forEachIndexed { index, item ->

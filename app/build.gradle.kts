@@ -67,12 +67,12 @@ val downloadFaceModels by tasks.registering {
     val modelFiles = listOf(
         Triple(
             "det_10g.onnx",
-            "https://github.com/yakhyo/adaface-onnx/releases/download/weights/det_10g.onnx",
+            "https://huggingface.co/Seafile/face-embedding/resolve/main/det_10g.onnx",
             "5838f7fe053675b1c7a08b633df49e7af5495cee0493c7dcf6697200b85b5b91"
         ),
         Triple(
             "adaface_ir_50.onnx",
-            "https://github.com/yakhyo/adaface-onnx/releases/download/weights/adaface_ir_50.onnx",
+            "https://huggingface.co/yakhyo/uniface-weights/resolve/main/adaface_ir_50.onnx",
             "9c0ae385d7362323c92d218de598d32e52a9130b78faac6a8a924091aca62c0b"
         )
     )

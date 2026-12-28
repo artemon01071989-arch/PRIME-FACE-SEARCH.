@@ -558,7 +558,7 @@ fun FaceSearchScreen() {
             Text("Пошук працює без API-ключа через відкриті HTML-результати Bing Images, Google Images і Yahoo Images. Пошуковикам надсилаються лише введені слова — еталонне фото та біометричні вектори не завантажуються. PRIME завантажує до 30 доступних кандидатів і порівнює обличчя локально через SCRFD-10G/AdaFace IR-50. Це текстовий пошук з локальним ранжуванням облич, а не зворотний пошук за фото. CAPTCHA, обмеження та зміни сторінок можуть блокувати результати.", color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f), fontSize = 10.sp)
             Button(
                 onClick = { runInternetFaceSearch() },
-                enabled = !working && queryBitmap != null && modelsReady && internetQuery.isNotBlank() && internetConsent,
+                enabled = !working && queryBitmap != null,
                 modifier = Modifier.fillMaxWidth()
             ) { Text(if (working) "ПОШУК / ПОРІВНЯННЯ…" else "ШУКАТИ ПУБЛІЧНІ ФОТО БЕЗ API") }
             if (internetMatches.isNotEmpty()) {

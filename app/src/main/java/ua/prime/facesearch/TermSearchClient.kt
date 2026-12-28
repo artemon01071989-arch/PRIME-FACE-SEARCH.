@@ -61,7 +61,7 @@ object TermSearchClient {
         val normalized = baseUrl.trim().trimEnd('/')
         val base = URL(normalized)
         require(base.protocol == "http" && base.host.equals("localhost", ignoreCase = true) &&
-            base.userInfo == null && base.query == null && base.fragment == null) {
+            base.userInfo == null && base.query == null && base.ref == null) {
             "Для локального TermSearch використовуйте http://localhost:3000 (сервер працює лише на телефоні)."
         }
         val connection = (URL(normalized + path).openConnection() as HttpURLConnection).apply {

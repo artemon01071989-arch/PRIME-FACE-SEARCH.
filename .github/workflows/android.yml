@@ -1,4 +1,4 @@
-# CI validates app source, unit tests, and the debug APK on the repair branch.
+# CI validates app source, unit tests, model inference, and APK packaging.
 name: Android APK — SCRFD and AdaFace
 
 on:
@@ -36,7 +36,7 @@ jobs:
   build:
     name: Build and test Android app
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 45
 
     steps:
       - name: Checkout source
@@ -86,13 +86,18 @@ jobs:
         run: ./gradlew --no-daemon testDebugUnitTest --stacktrace
 
       - name: Run Android model inference smoke test
-        timeout-minutes: 20
+        timeout-minutes: 27
         uses: reactivecircus/android-emulator-runner@v2
+        env:
+          # GitHub-hosted Linux runners may not expose KVM. Explicitly allow QEMU TCG
+          # instead of letting the emulator exit immediately with "Software CPU emulation ... not supported".
+          ANDROID_I_WANT_MY_TCG: "yes"
         with:
           api-level: 35
           arch: x86_64
           profile: pixel_2
           disable-animations: true
+          emulator-boot-timeout: 900
           emulator-options: -no-window -no-audio -no-boot-anim -camera-back none -camera-front none -gpu swiftshader_indirect
           script: timeout 15m ./gradlew --no-daemon :app:connectedDebugAndroidTest --stacktrace
 

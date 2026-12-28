@@ -181,3 +181,9 @@ tasks.matching { it.name.startsWith("merge") && it.name.endsWith("Assets") }.con
 tasks.matching { it.name.startsWith("lint") }.configureEach {
     dependsOn(downloadFaceModels)
 }
+
+// AGP's release lint model task also reads generated assets; wire it explicitly
+// to the model download task to avoid Gradle's implicit-dependency validation error.
+tasks.matching { it.name.contains("Lint", ignoreCase = true) }.configureEach {
+    dependsOn(downloadFaceModels)
+}

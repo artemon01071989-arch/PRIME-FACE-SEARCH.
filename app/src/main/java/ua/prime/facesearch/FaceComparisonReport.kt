@@ -49,7 +49,7 @@ object FaceComparisonReportBuilder {
         if (!detected2) warnings.add("Обличчя на фото 2 не виявлено.")
         if (quality1 < 40) warnings.add("Низька якість фото 1 (чіткість/розмір).")
         if (quality2 < 40) warnings.add("Низька якість фото 2 (чіткість/розмір).")
-        if (analysis1 != null && analysis1.faces.size > 1) warnings.add("На фото 1 виявлено кілька облич — використано перше.")
+        if (analysis1 != null && analysis1.faces.size > 1) warnings.add("На фото 1 виявлено кілька облич — вибрано найкращу пару для порівняння.")
         if (analysis2 != null && analysis2.faces.size > 1) warnings.add("На фото 2 виявлено кілька облич — вибрано найкращу пару для порівняння.")
         if (analysis1 != null && analysis1.faces.size > 1 && analysis2 != null && analysis2.faces.size > 1) warnings.add("Порівняно всі ${analysis1.faces.size * analysis2.faces.size} можливі пари облич.")
 

@@ -80,6 +80,7 @@ val downloadFaceModels by tasks.registering {
     doLast {
         val directory = assetsDir.asFile
         check(directory.exists() || directory.mkdirs()) { "Cannot create app/src/main/assets for face models." }
+        
         fun sha256(file: File): String {
             val digest = MessageDigest.getInstance("SHA-256")
             file.inputStream().buffered().use { input ->
@@ -92,6 +93,7 @@ val downloadFaceModels by tasks.registering {
             }
             return digest.digest().joinToString("") { byte -> "%02x".format(byte) }
         }
+        
         fun download(url: String, destination: File) {
             val maxAttempts = 5
             repeat(maxAttempts) { attempt ->
@@ -101,7 +103,7 @@ val downloadFaceModels by tasks.registering {
                     connection.connectTimeout = 30_000
                     connection.readTimeout = 300_000
                     connection.setRequestProperty("User-Agent", "PRIME-FACE-SEARCH-Android-Build")
-
+                    
                     val responseCode = connection.responseCode
                     if (responseCode == HttpURLConnection.HTTP_OK) {
                         connection.inputStream.use { input ->
@@ -109,41 +111,35 @@ val downloadFaceModels by tasks.registering {
                         }
                         return
                     }
-
-                    if (responseCode != 429) {
+                    
+                    val retryAfter = connection.getHeaderField("Retry-After")
+                    val rateLimitRemaining = connection.getHeaderField("RateLimit-Remaining")
+                    val xRateLimitRemaining = connection.getHeaderField("X-RateLimit-Remaining")
+                    
+                    if (responseCode == 429) {
+                        println("HTTP 429 for $url. Headers: Retry-After=$retryAfter, RateLimit-Remaining=$rateLimitRemaining, X-RateLimit-Remaining=$xRateLimitRemaining")
+                        
+                        val waitSeconds = if (retryAfter != null) {
+                            if (retryAfter.toLongOrNull() != null) {
+                                retryAfter.toLong()
+                            } else {
+                                runCatching {
+                                    (ZonedDateTime.parse(retryAfter, DateTimeFormatter.RFC_1123_DATE_TIME).toInstant().toEpochMilli()
+                                        - System.currentTimeMillis()) / 1000
+                                }.getOrDefault(30L)
+                            }
+                        } else {
+                            (2.0.pow(attempt).toLong() + Random.nextLong(0, 1000))
+                        }
+                        
+                        println("Retrying after ${maxOf(0, waitSeconds)} seconds.")
+                        Thread.sleep(maxOf(0, waitSeconds) * 1000)
+                    } else {
                         val errorBody = connection.errorStream?.bufferedReader()?.use { it.readText() }
                         throw GradleException(
-                            "HTTP $responseCode while downloading $url" +
+                            "HTTP $responseCode for $url. Headers: RateLimit-Remaining=$rateLimitRemaining, X-RateLimit-Remaining=$xRateLimitRemaining" +
                                 (if (errorBody.isNullOrBlank()) "" else ": $errorBody")
                         )
-                    }
-
-                    if (attempt == maxAttempts - 1) {
-                        throw GradleException("HTTP 429 persisted after $maxAttempts attempts while downloading $url")
-                    }
-
-                    val retryAfter = connection.getHeaderField("Retry-After")
-                    val retryAfterMillis = retryAfter?.toLongOrNull()?.let { it * 1_000L }
-                        ?: retryAfter?.let {
-                            runCatching {
-                                (ZonedDateTime.parse(it, DateTimeFormatter.RFC_1123_DATE_TIME).toInstant().toEpochMilli()
-                                    - System.currentTimeMillis()).coerceAtLeast(0L)
-                            }.getOrNull()
-                        }
-                    val backoffMillis = (1L shl attempt) * 1_000L
-                    val jitterMillis = Random.nextLong(0L, 1_001L)
-                    val waitMillis = retryAfterMillis ?: (backoffMillis + jitterMillis)
-
-                    println(
-                        "HTTP 429 while downloading $url; retry ${attempt + 2}/$maxAttempts " +
-                            "after ${waitMillis}ms" +
-                            if (retryAfterMillis != null) " (Retry-After)" else " (exponential backoff + jitter)"
-                    )
-                    try {
-                        Thread.sleep(waitMillis)
-                    } catch (interrupted: InterruptedException) {
-                        Thread.currentThread().interrupt()
-                        throw GradleException("Interrupted while waiting to retry HTTP 429 for $url", interrupted)
                     }
                 } finally {
                     connection.disconnect()
@@ -151,6 +147,7 @@ val downloadFaceModels by tasks.registering {
             }
             throw GradleException("Unable to download $url after $maxAttempts attempts")
         }
+        
         modelFiles.forEach { (fileName, url, expectedSha) ->
             val destination = File(directory, fileName)
             if (!destination.isFile || sha256(destination) != expectedSha) {
@@ -166,13 +163,11 @@ val downloadFaceModels by tasks.registering {
     }
 }
 
-// Include verified model assets in every packaged Android variant (debug and release).
 tasks.matching { it.name.startsWith("merge") && it.name.endsWith("Assets") }.configureEach {
     dependsOn(downloadFaceModels)
 }
 
-// Release lint analyzes the generated assets directory too. The actual AGP task
-// is lintVitalAnalyzeRelease (not LintVitalReportModel); wire its producer explicitly.
-tasks.matching { it.name.startsWith("lintVital") && it.name.endsWith("AnalyzeRelease") }.configureEach {
+// Ensure all lint tasks depend on model downloading
+tasks.matching { it.name.startsWith("lint") }.configureEach {
     dependsOn(downloadFaceModels)
 }

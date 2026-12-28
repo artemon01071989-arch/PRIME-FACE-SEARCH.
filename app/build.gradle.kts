@@ -2,7 +2,10 @@ import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
-import java.util.zip.ZipFile
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
+import kotlin.random.Random
+import kotlin.math.pow
 
 plugins {
     id("com.android.application")
@@ -58,25 +61,27 @@ dependencies {
     testImplementation("org.json:json:20240303")
 }
 
-// Fetch RetinaFace MobileNetV1-0.25 and ArcFace MobileFaceNet ONNX models; verify SHA-256 before packaging.
-// Verify both the published archive checksum and the extracted ONNX model checksum before packaging.
+// Download and checksum the SCRFD-10G detector and AdaFace IR-50 recognizer before packaging.
 val downloadFaceModels by tasks.registering {
     val assetsDir = layout.projectDirectory.dir("src/main/assets")
     val modelFiles = listOf(
         Triple(
-            "retinaface_mv1_0.25.onnx",
-            "https://github.com/yakhyo/retinaface-pytorch/releases/download/v0.0.1/retinaface_mv1_0.25.onnx",
-            "b7a7acab55e104dce6f32cdfff929bd83946da5cd869b9e2e9bdffafd1b7e4a5"
+            "det_10g.onnx",
+            "https://huggingface.co/Seafile/face-embedding/resolve/main/det_10g.onnx",
+            "5838f7fe053675b1c7a08b633df49e7af5495cee0493c7dcf6697200b85b5b91"
+        ),
+        Triple(
+            "adaface_ir_50.onnx",
+            "https://huggingface.co/yakhyo/uniface-weights/resolve/main/adaface_ir_50.onnx",
+            "9c0ae385d7362323c92d218de598d32e52a9130b78faac6a8a924091aca62c0b"
         )
     )
-    val arcFaceArchiveUrl = "https://github.com/deepinsight/insightface/releases/download/model-zoo/buffalo_sc.zip"
-    val arcFaceArchiveSha = "57d31b56b6ffa911c8a73cfc1707c73cab76efe7f13b675a05223bf42de47c72"
-    val arcFaceModelSha = "9cc6e4a75f0e2bf0b1aed94578f144d15175f357bdc05e815e5c4a02b319eb4f"
-    outputs.files(modelFiles.map { assetsDir.file(it.first) } + assetsDir.file("w600k_mbf.onnx"))
+    outputs.files(modelFiles.map { assetsDir.file(it.first) })
     outputs.upToDateWhen { false }
     doLast {
         val directory = assetsDir.asFile
         check(directory.exists() || directory.mkdirs()) { "Cannot create app/src/main/assets for face models." }
+        
         fun sha256(file: File): String {
             val digest = MessageDigest.getInstance("SHA-256")
             file.inputStream().buffered().use { input ->
@@ -89,19 +94,70 @@ val downloadFaceModels by tasks.registering {
             }
             return digest.digest().joinToString("") { byte -> "%02x".format(byte) }
         }
+        
         fun download(url: String, destination: File) {
-            val connection = URL(url).openConnection() as HttpURLConnection
-            try {
-                connection.connectTimeout = 30_000
-                connection.readTimeout = 180_000
-                connection.setRequestProperty("User-Agent", "PRIME-FACE-SEARCH-Android-Build")
-                connection.inputStream.use { input ->
-                    destination.outputStream().buffered().use { output -> input.copyTo(output) }
+            val maxAttempts = 5
+            repeat(maxAttempts) { attempt ->
+                val connection = URL(url).openConnection() as HttpURLConnection
+                try {
+                    connection.instanceFollowRedirects = true
+                    connection.connectTimeout = 30_000
+                    connection.readTimeout = 300_000
+                    connection.setRequestProperty("User-Agent", "PRIME-FACE-SEARCH-Android-Build")
+                    
+                    val responseCode = connection.responseCode
+                    if (responseCode == HttpURLConnection.HTTP_OK) {
+                        connection.inputStream.use { input ->
+                            destination.outputStream().buffered().use { output -> input.copyTo(output) }
+                        }
+                        return
+                    }
+                    
+                    val retryAfter = connection.getHeaderField("Retry-After")
+                    val rateLimitRemaining = connection.getHeaderField("RateLimit-Remaining")
+                    val xRateLimitRemaining = connection.getHeaderField("X-RateLimit-Remaining")
+                    
+                    if (responseCode == 429) {
+                        println("HTTP 429 for $url. Headers: Retry-After=$retryAfter, RateLimit-Remaining=$rateLimitRemaining, X-RateLimit-Remaining=$xRateLimitRemaining")
+                        
+                        val retryDelayMillis = if (retryAfter != null) {
+                            val retryAfterMillis = retryAfter.toLongOrNull()?.let { seconds ->
+                                seconds.coerceAtLeast(0L) * 1000L
+                            } ?: runCatching {
+                                ZonedDateTime.parse(retryAfter, DateTimeFormatter.RFC_1123_DATE_TIME)
+                                    .toInstant().toEpochMilli() - System.currentTimeMillis()
+                            }.getOrDefault(60_000L).coerceAtLeast(0L)
+                            retryAfterMillis + Random.nextLong(0L, 1_001L)
+                        } else {
+                            // GitHub secondary rate limits require at least one minute before retrying.
+                            (60_000L * (1L shl attempt)) + Random.nextLong(0L, 1_001L)
+                        }
+                        val errorBody = connection.errorStream?.bufferedReader()?.use { it.readText() }
+                        val date = connection.getHeaderField("Date")
+                        val rateLimitReset = connection.getHeaderField("X-RateLimit-Reset")
+                        println("HTTP 429 diagnostics: url=$url, Retry-After=$retryAfter, Date=$date, RateLimit-Remaining=$rateLimitRemaining, X-RateLimit-Remaining=$xRateLimitRemaining, X-RateLimit-Reset=$rateLimitReset, body=${errorBody?.take(1000)}")
+                        if (retryDelayMillis > 30 * 60 * 1000L) {
+                            throw GradleException("HTTP 429 asks to wait ${retryDelayMillis} ms, exceeding the 30-minute CI retry budget. Stopping without violating Retry-After.")
+                        }
+                        println("Retrying after ${retryDelayMillis} ms (attempt ${attempt + 1}/$maxAttempts).")
+                        Thread.sleep(retryDelayMillis)
+                    } else {
+                        val errorBody = connection.errorStream?.bufferedReader()?.use { it.readText() }
+                        throw GradleException(
+                            "HTTP $responseCode for $url. Headers: RateLimit-Remaining=$rateLimitRemaining, X-RateLimit-Remaining=$xRateLimitRemaining" +
+                                (if (errorBody.isNullOrBlank()) "" else ": $errorBody")
+                        )
+                    }
+                } catch (exception: Exception) {
+                    destination.delete()
+                    throw exception
+                } finally {
+                    connection.disconnect()
                 }
-            } finally {
-                connection.disconnect()
             }
+            throw GradleException("Unable to download $url after $maxAttempts attempts")
         }
+        
         modelFiles.forEach { (fileName, url, expectedSha) ->
             val destination = File(directory, fileName)
             if (!destination.isFile || sha256(destination) != expectedSha) {
@@ -114,35 +170,14 @@ val downloadFaceModels by tasks.registering {
                 check(temporary.renameTo(destination)) { "Cannot install face model $fileName into assets." }
             }
         }
-
-        val arcFaceDestination = File(directory, "w600k_mbf.onnx")
-        if (!arcFaceDestination.isFile || sha256(arcFaceDestination) != arcFaceModelSha) {
-            val archive = File(directory, "buffalo_sc.zip.download")
-            val extracted = File(directory, "w600k_mbf.onnx.download")
-            archive.delete()
-            extracted.delete()
-            download(arcFaceArchiveUrl, archive)
-            check(sha256(archive) == arcFaceArchiveSha) {
-                "InsightFace buffalo_sc archive failed SHA-256 verification."
-            }
-            ZipFile(archive).use { zip ->
-                val entry = zip.getEntry("w600k_mbf.onnx")
-                    ?: error("InsightFace buffalo_sc archive does not contain w600k_mbf.onnx.")
-                zip.getInputStream(entry).use { input ->
-                    extracted.outputStream().buffered().use { output -> input.copyTo(output) }
-                }
-            }
-            check(sha256(extracted) == arcFaceModelSha) {
-                "Extracted InsightFace ArcFace MobileFaceNet model failed SHA-256 verification."
-            }
-            check(extracted.renameTo(arcFaceDestination)) {
-                "Cannot install ArcFace MobileFaceNet model into app assets."
-            }
-            archive.delete()
-        }
     }
 }
 
-tasks.named("preBuild").configure {
+tasks.matching { it.name.startsWith("merge") && it.name.endsWith("Assets") }.configureEach {
+    dependsOn(downloadFaceModels)
+}
+
+// Ensure all lint tasks depend on model downloading
+tasks.matching { it.name.startsWith("lint") }.configureEach {
     dependsOn(downloadFaceModels)
 }

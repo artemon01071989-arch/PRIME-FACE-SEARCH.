@@ -29,6 +29,13 @@ data class LocalFaceAnalysis(
 object LocalFaceAnalyzer {
     @Volatile private var pipeline: FacePipeline? = null
 
+    /** Open both ONNX sessions before enabling face-search actions. */
+    fun prepare(context: Context) {
+        pipeline ?: synchronized(this) {
+            pipeline ?: FacePipeline.create(context.applicationContext).also { pipeline = it }
+        }
+    }
+
     fun analyze(context: Context, source: Bitmap): LocalFaceAnalysis {
         val active = pipeline ?: synchronized(this) {
             pipeline ?: FacePipeline.create(context.applicationContext).also { pipeline = it }

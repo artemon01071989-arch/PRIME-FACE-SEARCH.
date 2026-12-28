@@ -28,6 +28,44 @@ class LocalFaceAnalyzerTest {
         assertEquals(0.0, LocalFaceAnalyzer.cosineSimilarity(floatArrayOf(0f, 0f), floatArrayOf(1f, 1f)), 0.000001)
     }
     @Test
+    fun alignmentRecoversKnownRotationScaleAndTranslation() {
+        val target = listOf(
+            FacePoint(38.2946, 51.6963),
+            FacePoint(73.5318, 51.5014),
+            FacePoint(56.0252, 71.7366),
+            FacePoint(41.5493, 92.3655),
+            FacePoint(70.7299, 92.2041)
+        )
+        val angle = Math.toRadians(17.0)
+        val scale = 1.35
+        val tx = 24.0
+        val ty = -13.0
+        val source = target.map { point ->
+            FacePoint(
+                scale * (kotlin.math.cos(angle) * point.x - kotlin.math.sin(angle) * point.y) + tx,
+                scale * (kotlin.math.sin(angle) * point.x + kotlin.math.cos(angle) * point.y) + ty
+            )
+        }
+
+        val transform = ua.prime.facesearch.pipeline.FacePipeline.estimateAlignment(source)
+
+        source.forEachIndexed { index, point ->
+            val mappedX = transform[0] * point.x + transform[1] * point.y + transform[2]
+            val mappedY = transform[3] * point.x + transform[4] * point.y + transform[5]
+            assertEquals(target[index].x, mappedX, 0.0001)
+            assertEquals(target[index].y, mappedY, 0.0001)
+        }
+    }
+
+    @Test
+    fun alignmentRejectsDegenerateLandmarks() {
+        val repeated = List(5) { FacePoint(10.0, 10.0) }
+        assertThrows(IllegalArgumentException::class.java) {
+            ua.prime.facesearch.pipeline.FacePipeline.estimateAlignment(repeated)
+        }
+    }
+
+    @Test
     fun cosineSimilarityRejectsNonFiniteValues() {
         assertThrows(IllegalArgumentException::class.java) {
             LocalFaceAnalyzer.cosineSimilarity(floatArrayOf(Float.NaN), floatArrayOf(1f))

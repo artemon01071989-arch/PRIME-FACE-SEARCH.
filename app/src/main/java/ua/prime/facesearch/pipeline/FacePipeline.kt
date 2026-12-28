@@ -13,22 +13,21 @@ import ua.prime.facesearch.LocalFaceMatch
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
-import kotlin.math.exp
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sqrt
 
 data class FacePoint(val x: Double, val y: Double)
-data class RetinaFaceDetection(
+data class ScrfdDetection(
     val x1: Float, val y1: Float, val x2: Float, val y2: Float,
     val confidence: Float,
     val landmarks: List<FacePoint>
 )
 
-/** One on-device inference pipeline: RetinaFace detection -> 5-point alignment -> ArcFace embedding. */
+/** On-device SCRFD-10G detection -> five-point alignment -> AdaFace IR-50 embedding. */
 class FacePipeline private constructor(
-    private val detector: RetinaFaceDetector,
-    private val recognizer: ArcFaceRecognizer
+    private val detector: ScrfdFaceDetector,
+    private val recognizer: AdaFaceRecognizer
 ) : AutoCloseable {
     override fun close() {
         try {
@@ -42,10 +41,7 @@ class FacePipeline private constructor(
         require(source.width > 0 && source.height > 0) { "Порожнє зображення." }
         val detections = detector.detect(source)
         val faces = detections.mapIndexed { index, detection ->
-            // This RetinaFace export follows the upstream label order:
-            // left eye, right eye, nose, left mouth corner, right mouth corner.
-            val ordered = detection.landmarks
-            val embedding = recognizer.embed(source, ordered)
+            val embedding = recognizer.embed(source, detection.landmarks)
             LocalFaceMatch(
                 index = index + 1,
                 x = detection.x1,
@@ -61,15 +57,15 @@ class FacePipeline private constructor(
 
     companion object {
         fun create(context: android.content.Context): FacePipeline {
-            val detectorFile = FaceModelManager.retinaFaceFile(context)
-            val recognizerFile = FaceModelManager.arcFaceFile(context)
+            val detectorFile = FaceModelManager.detectorFile(context)
+            val recognizerFile = FaceModelManager.recognizerFile(context)
             check(detectorFile.isFile && recognizerFile.isFile) {
-                "Моделі RetinaFace / ArcFace не встановлені. Спочатку підготуйте моделі."
+                "Моделі SCRFD-10G / AdaFace IR-50 не встановлені. Спочатку встановіть моделі."
             }
             val env = OrtEnvironment.getEnvironment()
-            val detector = RetinaFaceDetector(env, detectorFile)
+            val detector = ScrfdFaceDetector(env, detectorFile)
             return try {
-                FacePipeline(detector, ArcFaceRecognizer(env, recognizerFile))
+                FacePipeline(detector, AdaFaceRecognizer(env, recognizerFile))
             } catch (error: Exception) {
                 detector.close()
                 throw error
@@ -77,7 +73,7 @@ class FacePipeline private constructor(
         }
 
         internal fun estimateAlignment(source: List<FacePoint>): DoubleArray {
-            require(source.size == 5) { "Для ArcFace alignment потрібні рівно 5 орієнтирів." }
+            require(source.size == 5) { "Для вирівнювання потрібні рівно 5 орієнтирів." }
             val target = listOf(
                 FacePoint(38.2946, 51.6963),
                 FacePoint(73.5318, 51.5014),
@@ -112,9 +108,54 @@ class FacePipeline private constructor(
 }
 
 private class OrtSessionBundle(
-    val session: OrtSession,
-    private val options: OrtSession.SessionOptions
+    private val env: OrtEnvironment,
+    private val model: File,
+    initialSession: OrtSession,
+    initialOptions: OrtSession.SessionOptions,
+    initiallyUsingNnapi: Boolean
 ) : AutoCloseable {
+    private var session = initialSession
+    private var options = initialOptions
+    private var usingNnapi = initiallyUsingNnapi
+
+    val inputNames: Set<String> get() = session.inputNames
+    val outputNames: Set<String> get() = session.outputNames
+
+    @Synchronized
+    fun run(inputs: Map<String, OnnxTensor>): OrtSession.Result {
+        if (!usingNnapi) return session.run(inputs)
+        try {
+            return session.run(inputs)
+        } catch (nnapiError: Exception) {
+            // Some devices create an NNAPI session successfully but fail only
+            // when the first inference is executed. Retry once on CPU.
+            try {
+                session.close()
+            } finally {
+                options.close()
+            }
+            val cpuOptions = OrtSession.SessionOptions()
+            var cpuSession: OrtSession? = null
+            try {
+                cpuOptions.setIntraOpNumThreads(2)
+                cpuSession = env.createSession(model.absolutePath, cpuOptions)
+                val result = cpuSession.run(inputs)
+                session = cpuSession
+                options = cpuOptions
+                usingNnapi = false
+                return result
+            } catch (cpuError: Exception) {
+                try {
+                    cpuSession?.close()
+                } finally {
+                    cpuOptions.close()
+                }
+                cpuError.addSuppressed(nnapiError)
+                throw IllegalStateException("ONNX inference failed on NNAPI and CPU fallback.", cpuError)
+            }
+        }
+    }
+
     override fun close() {
         try {
             session.close()
@@ -129,14 +170,15 @@ private fun createMobileSession(env: OrtEnvironment, model: File): OrtSessionBun
     try {
         nnapiOptions.setIntraOpNumThreads(2)
         nnapiOptions.addNnapi()
-        // SessionOptions must remain alive until the associated session is closed.
-        return OrtSessionBundle(env.createSession(model.absolutePath, nnapiOptions), nnapiOptions)
+        val nnapiSession = env.createSession(model.absolutePath, nnapiOptions)
+        return OrtSessionBundle(env, model, nnapiSession, nnapiOptions, true)
     } catch (nnapiError: Exception) {
         nnapiOptions.close()
         val cpuOptions = OrtSession.SessionOptions()
         try {
             cpuOptions.setIntraOpNumThreads(2)
-            return OrtSessionBundle(env.createSession(model.absolutePath, cpuOptions), cpuOptions)
+            val cpuSession = env.createSession(model.absolutePath, cpuOptions)
+            return OrtSessionBundle(env, model, cpuSession, cpuOptions, false)
         } catch (cpuError: Exception) {
             cpuOptions.close()
             cpuError.addSuppressed(nnapiError)
@@ -145,172 +187,176 @@ private fun createMobileSession(env: OrtEnvironment, model: File): OrtSessionBun
     }
 }
 
-private class RetinaFaceDetector(private val env: OrtEnvironment, model: File) : AutoCloseable {
-    private val modelSession = createMobileSession(env, model)
-    private val session = modelSession.session
-    private val inputName = session.inputNames.first()
+private class ScrfdFaceDetector(private val env: OrtEnvironment, model: File) : AutoCloseable {
+    private val bundle = createMobileSession(env, model)
+    private val session = bundle
+    private val inputName = bundle.inputNames.first()
+    private val outputNames = bundle.outputNames.toList()
     private val inputSize = 640
-    private val anchors = generateAnchors()
+    private val strides = intArrayOf(8, 16, 32)
+    private val anchorsPerCell = 2
     private val confidenceThreshold = 0.50f
     private val nmsThreshold = 0.40f
 
-    override fun close() = modelSession.close()
+    private val expectedOutputNames = listOf(
+        "score_8", "score_16", "score_32",
+        "bbox_8", "bbox_16", "bbox_32",
+        "kps_8", "kps_16", "kps_32"
+    )
 
-    fun detect(bitmap: Bitmap): List<RetinaFaceDetection> {
-        val scale = min(inputSize.toDouble() / bitmap.width, inputSize.toDouble() / bitmap.height)
-        val resizedWidth = (bitmap.width * scale).toInt().coerceAtLeast(1)
-        val resizedHeight = (bitmap.height * scale).toInt().coerceAtLeast(1)
-        val scaleX = resizedWidth.toDouble() / bitmap.width
-        val scaleY = resizedHeight.toDouble() / bitmap.height
-        val resized = if (resizedWidth != bitmap.width || resizedHeight != bitmap.height) {
-            Bitmap.createScaledBitmap(bitmap, resizedWidth, resizedHeight, true)
-        } else bitmap
+    init {
+        check(outputNames.toSet() == expectedOutputNames.toSet()) {
+            "SCRFD-10G ONNX має повертати score/bbox/kps для stride 8, 16 і 32; отримано: ${outputNames.joinToString()}."
+        }
+    }
+
+    override fun close() = bundle.close()
+
+    fun detect(bitmap: Bitmap): List<ScrfdDetection> {
+        // Match the reference SCRFD preprocessing: preserve aspect ratio, truncate
+        // the resized dimensions, then derive the inverse scale from resized height.
+        val imageRatio = bitmap.height.toDouble() / bitmap.width.toDouble()
+        val modelRatio = 1.0
+        val resizedWidth: Int
+        val resizedHeight: Int
+        if (imageRatio > modelRatio) {
+            resizedHeight = inputSize
+            resizedWidth = (resizedHeight / imageRatio).toInt().coerceIn(1, inputSize)
+        } else {
+            resizedWidth = inputSize
+            resizedHeight = (resizedWidth * imageRatio).toInt().coerceIn(1, inputSize)
+        }
+        val scale = resizedHeight.toDouble() / bitmap.height.toDouble()
+        val resized = Bitmap.createScaledBitmap(bitmap, resizedWidth, resizedHeight, true)
+        val padded = Bitmap.createBitmap(inputSize, inputSize, Bitmap.Config.ARGB_8888)
         try {
-            val pixels = IntArray(resizedWidth * resizedHeight)
-            resized.getPixels(pixels, 0, resizedWidth, 0, 0, resizedWidth, resizedHeight)
-            val input = FloatArray(3 * inputSize * inputSize)
+            Canvas(padded).drawBitmap(resized, 0f, 0f, Paint(Paint.FILTER_BITMAP_FLAG))
+            val pixels = IntArray(inputSize * inputSize)
+            padded.getPixels(pixels, 0, inputSize, 0, 0, inputSize, inputSize)
             val plane = inputSize * inputSize
-            // The upstream preprocessing subtracts BGR means after zero-padding.
-            for (i in 0 until plane) {
-                input[i] = -104f
-                input[plane + i] = -117f
-                input[2 * plane + i] = -123f
-            }
-            for (y in 0 until resizedHeight) {
-                for (x in 0 until resizedWidth) {
-                    val color = pixels[y * resizedWidth + x]
-                    val offset = y * inputSize + x
-                    val red = (color shr 16) and 0xff
-                    val green = (color shr 8) and 0xff
-                    val blue = color and 0xff
-                    input[offset] = blue - 104f
-                    input[plane + offset] = green - 117f
-                    input[2 * plane + offset] = red - 123f
-                }
+            val input = FloatArray(plane * 3)
+            for (i in pixels.indices) {
+                val color = pixels[i]
+                val red = (color shr 16) and 0xff
+                val green = (color shr 8) and 0xff
+                val blue = color and 0xff
+                input[i] = (red - 127.5f) / 128f
+                input[plane + i] = (green - 127.5f) / 128f
+                input[plane * 2 + i] = (blue - 127.5f) / 128f
             }
             val direct = ByteBuffer.allocateDirect(input.size * 4).order(ByteOrder.nativeOrder())
-            val floatBuffer = direct.asFloatBuffer()
-            floatBuffer.put(input)
-            floatBuffer.rewind()
-            val tensor = OnnxTensor.createTensor(env, floatBuffer, longArrayOf(1, 3, 640, 640))
+            val buffer = direct.asFloatBuffer()
+            buffer.put(input)
+            buffer.rewind()
+            val tensor = OnnxTensor.createTensor(env, buffer, longArrayOf(1, 3, 640, 640))
             try {
                 session.run(mapOf(inputName to tensor)).use { result ->
-                    val locations = readOutput(result.get(0) as OnnxTensor)
-                    val scores = readOutput(result.get(1) as OnnxTensor)
-                    val landmarkValues = readOutput(result.get(2) as OnnxTensor)
-                    check(locations.size == anchors.size * 4 &&
-                        scores.size == anchors.size * 2 &&
-                        landmarkValues.size == anchors.size * 10) {
-                        "Невідповідна форма виходів RetinaFace ONNX."
-                    }
-                    val candidates = ArrayList<RetinaFaceDetection>()
-                    for (i in anchors.indices) {
-                        val confidence = scores[i * 2 + 1]
-                        if (!confidence.isFinite() || confidence < confidenceThreshold) continue
-                        val prior = anchors[i]
-                        val base = i * 4
-                        val centerX = prior[0] + locations[base] * 0.1f * prior[2]
-                        val centerY = prior[1] + locations[base + 1] * 0.1f * prior[3]
-                        val width = prior[2] * exp(locations[base + 2] * 0.2f)
-                        val height = prior[3] * exp(locations[base + 3] * 0.2f)
-                        val x1 = ((centerX - width / 2f) * inputSize / scaleX).toFloat().coerceIn(0f, bitmap.width.toFloat())
-                        val y1 = ((centerY - height / 2f) * inputSize / scaleY).toFloat().coerceIn(0f, bitmap.height.toFloat())
-                        val x2 = ((centerX + width / 2f) * inputSize / scaleX).toFloat().coerceIn(0f, bitmap.width.toFloat())
-                        val y2 = ((centerY + height / 2f) * inputSize / scaleY).toFloat().coerceIn(0f, bitmap.height.toFloat())
-                        if (x2 <= x1 || y2 <= y1) continue
-                        val points = ArrayList<FacePoint>(5)
-                        for (p in 0 until 5) {
-                            val px = prior[0] + landmarkValues[i * 10 + p * 2] * 0.1f * prior[2]
-                            val py = prior[1] + landmarkValues[i * 10 + p * 2 + 1] * 0.1f * prior[3]
-                            points += FacePoint(
-                                (px * inputSize / scaleX).coerceIn(0.0, bitmap.width.toDouble()),
-                                (py * inputSize / scaleY).coerceIn(0.0, bitmap.height.toDouble())
-                            )
+                    val candidates = ArrayList<ScrfdDetection>()
+                    for (stride in strides) {
+                        val featureWidth = inputSize / stride
+                        val featureHeight = inputSize / stride
+                        val count = featureWidth * featureHeight * anchorsPerCell
+                        // Resolve tensors by their ONNX names. Set iteration order is not
+                        // a safe contract for mapping outputs to SCRFD feature strides.
+                        val scores = readOutput(result.get("score_$stride") as OnnxTensor)
+                        val boxes = readOutput(result.get("bbox_$stride") as OnnxTensor)
+                        val keypoints = readOutput(result.get("kps_$stride") as OnnxTensor)
+                        check(scores.size == count && boxes.size == count * 4 && keypoints.size == count * 10) {
+                            "SCRFD-10G: неочікувана форма виходів для stride=$stride."
                         }
-                        candidates += RetinaFaceDetection(x1, y1, x2, y2, confidence, points)
+                        for (i in 0 until count) {
+                            val score = scores[i]
+                            if (!score.isFinite() || score < confidenceThreshold) continue
+                            val cell = i / anchorsPerCell
+                            val centerX = (cell % featureWidth) * stride.toFloat()
+                            val centerY = (cell / featureWidth) * stride.toFloat()
+                            val base = i * 4
+                            val x1 = (((centerX - boxes[base] * stride).toDouble() / scale).toFloat()).coerceIn(0f, bitmap.width.toFloat())
+                            val y1 = (((centerY - boxes[base + 1] * stride).toDouble() / scale).toFloat()).coerceIn(0f, bitmap.height.toFloat())
+                            val x2 = (((centerX + boxes[base + 2] * stride).toDouble() / scale).toFloat()).coerceIn(0f, bitmap.width.toFloat())
+                            val y2 = (((centerY + boxes[base + 3] * stride).toDouble() / scale).toFloat()).coerceIn(0f, bitmap.height.toFloat())
+                            if (x2 <= x1 || y2 <= y1) continue
+                            val points = ArrayList<FacePoint>(5)
+                            for (p in 0 until 5) {
+                                points += FacePoint(
+                                    ((centerX + keypoints[i * 10 + p * 2] * stride).toDouble() / scale)
+                                        .coerceIn(0.0, bitmap.width.toDouble()),
+                                    ((centerY + keypoints[i * 10 + p * 2 + 1] * stride).toDouble() / scale)
+                                        .coerceIn(0.0, bitmap.height.toDouble())
+                                )
+                            }
+                            candidates += ScrfdDetection(x1, y1, x2, y2, score, points)
+                        }
                     }
-                    return nonMaximumSuppression(candidates, nmsThreshold).take(100)
+                    return nonMaximumSuppression(candidates).take(100)
                 }
             } finally {
                 tensor.close()
             }
         } finally {
             if (resized !== bitmap) resized.recycle()
+            padded.recycle()
         }
     }
 
     private fun readOutput(tensor: OnnxTensor): FloatArray {
-        val buffer = tensor.floatBuffer ?: error("RetinaFace повернув вихід не у форматі float.")
+        val buffer = tensor.floatBuffer ?: error("SCRFD-10G повернув вихід не у форматі float.")
         return FloatArray(buffer.remaining()).also { buffer.get(it) }
     }
 
-    private fun generateAnchors(): List<FloatArray> {
-        val result = ArrayList<FloatArray>(16800)
-        val steps = intArrayOf(8, 16, 32)
-        val sizes = arrayOf(intArrayOf(16, 32), intArrayOf(64, 128), intArrayOf(256, 512))
-        for (level in steps.indices) {
-            val step = steps[level]
-            val feature = (inputSize + step - 1) / step
-            for (row in 0 until feature) {
-                for (column in 0 until feature) {
-                    for (size in sizes[level]) {
-                        result += floatArrayOf(
-                            (column + 0.5f) * step / inputSize,
-                            (row + 0.5f) * step / inputSize,
-                            size.toFloat() / inputSize,
-                            size.toFloat() / inputSize
-                        )
-                    }
-                }
-            }
-        }
-        check(result.size == 16800) { "Некоректна кількість anchor boxes RetinaFace." }
-        return result
-    }
-
-    private fun nonMaximumSuppression(
-        detections: List<RetinaFaceDetection>,
-        threshold: Float
-    ): List<RetinaFaceDetection> {
-        val sorted = detections.sortedByDescending { it.confidence }.take(5000)
-        val kept = ArrayList<RetinaFaceDetection>()
+    private fun nonMaximumSuppression(input: List<ScrfdDetection>): List<ScrfdDetection> {
+        val sorted = input.sortedByDescending { it.confidence }.take(5000)
+        val kept = ArrayList<ScrfdDetection>()
         for (candidate in sorted) {
-            if (kept.none { intersectionOverUnion(it, candidate) > threshold }) kept += candidate
+            if (kept.none { intersectionOverUnion(it, candidate) > nmsThreshold }) kept += candidate
         }
         return kept
     }
 
-    private fun intersectionOverUnion(a: RetinaFaceDetection, b: RetinaFaceDetection): Float {
+    private fun intersectionOverUnion(a: ScrfdDetection, b: ScrfdDetection): Float {
         val x1 = max(a.x1, b.x1)
         val y1 = max(a.y1, b.y1)
         val x2 = min(a.x2, b.x2)
         val y2 = min(a.y2, b.y2)
-        val intersection = max(0f, x2 - x1) * max(0f, y2 - y1)
-        val areaA = (a.x2 - a.x1) * (a.y2 - a.y1)
-        val areaB = (b.x2 - b.x1) * (b.y2 - b.y1)
+        // SCRFD reference NMS uses inclusive pixel extents (+1) for both
+        // intersection and box areas.
+        val intersection = max(0f, x2 - x1 + 1f) * max(0f, y2 - y1 + 1f)
+        val areaA = (a.x2 - a.x1 + 1f) * (a.y2 - a.y1 + 1f)
+        val areaB = (b.x2 - b.x1 + 1f) * (b.y2 - b.y1 + 1f)
         return intersection / (areaA + areaB - intersection).coerceAtLeast(1e-6f)
     }
 }
 
-private class ArcFaceRecognizer(private val env: OrtEnvironment, model: File) : AutoCloseable {
-    private val modelSession = createMobileSession(env, model)
-    private val session = modelSession.session
-    private val inputName = session.inputNames.first()
+private class AdaFaceRecognizer(private val env: OrtEnvironment, model: File) : AutoCloseable {
+    private val bundle = createMobileSession(env, model)
+    private val session = bundle
+    private val inputName = bundle.inputNames.first()
+    private val outputNames = bundle.outputNames.toList()
 
-    override fun close() = modelSession.close()
+    init {
+        check(outputNames.size == 1) {
+            "AdaFace IR-50 ONNX має повертати один embedding-вихід; отримано ${outputNames.size}."
+        }
+    }
+
+    override fun close() = bundle.close()
 
     fun embed(source: Bitmap, landmarks: List<FacePoint>): FloatArray {
         val aligned = align(source, landmarks)
         try {
             val pixels = IntArray(112 * 112)
             aligned.getPixels(pixels, 0, 112, 0, 0, 112, 112)
-            val input = FloatArray(3 * 112 * 112)
             val plane = 112 * 112
+            val input = FloatArray(plane * 3)
             for (i in pixels.indices) {
                 val color = pixels[i]
-                input[i] = (((color shr 16) and 0xff) - 127.5f) / 127.5f
-                input[plane + i] = (((color shr 8) and 0xff) - 127.5f) / 127.5f
-                input[2 * plane + i] = ((color and 0xff) - 127.5f) / 127.5f
+                val red = (color shr 16) and 0xff
+                val green = (color shr 8) and 0xff
+                val blue = color and 0xff
+                // AdaFace reference implementation expects BGR channel order.
+                input[i] = (blue - 127.5f) / 127.5f
+                input[plane + i] = (green - 127.5f) / 127.5f
+                input[plane * 2 + i] = (red - 127.5f) / 127.5f
             }
             val direct = ByteBuffer.allocateDirect(input.size * 4).order(ByteOrder.nativeOrder())
             val buffer = direct.asFloatBuffer()
@@ -319,19 +365,19 @@ private class ArcFaceRecognizer(private val env: OrtEnvironment, model: File) : 
             val tensor = OnnxTensor.createTensor(env, buffer, longArrayOf(1, 3, 112, 112))
             try {
                 session.run(mapOf(inputName to tensor)).use { result ->
-                    val output = result.get(0) as OnnxTensor
-                    val valuesBuffer = output.floatBuffer ?: error("ArcFace повернув нечисловий вихід.")
-                    val embedding = FloatArray(valuesBuffer.remaining())
-                    valuesBuffer.get(embedding)
+                    val output = result.get(outputNames.single()) as OnnxTensor
+                    val values = output.floatBuffer ?: error("AdaFace повернув нечисловий вихід.")
+                    val embedding = FloatArray(values.remaining())
+                    values.get(embedding)
                     check(embedding.size == 512) {
-                        "ArcFace MobileFaceNet має повертати 512 ознак; отримано ${embedding.size}."
+                        "AdaFace IR-50 має повертати 512 ознак; отримано ${embedding.size}."
                     }
                     var normSquared = 0.0
                     for (value in embedding) {
-                        require(value.isFinite()) { "ArcFace повернув некоректні числові значення." }
+                        require(value.isFinite()) { "AdaFace повернув некоректні числові значення." }
                         normSquared += value * value
                     }
-                    check(normSquared > 1e-12) { "ArcFace повернув нульовий вектор ознак." }
+                    check(normSquared > 1e-12) { "AdaFace повернув нульовий вектор ознак." }
                     val norm = sqrt(normSquared).toFloat()
                     for (i in embedding.indices) embedding[i] /= norm
                     return embedding

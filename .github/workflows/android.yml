@@ -1,16 +1,21 @@
 # CI validates app source, unit tests, and the debug APK on the repair branch.
-name: Android APK
+name: Android APK — SCRFD and AdaFace
 
 on:
   push:
     branches:
       - main
       - fix/ci-setup
+      - fix/package-models-all-variants
   pull_request:
     branches:
       - main
       - fix/ci-setup
   workflow_dispatch:
+
+concurrency:
+  group: prime-face-search-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -24,6 +29,16 @@ jobs:
     steps:
       - name: Checkout source
         uses: actions/checkout@v4
+
+      # Restore only model assets. The Gradle task still validates each file's SHA-256.
+      - name: Restore verified face models cache
+        id: cache-face-models
+        uses: actions/cache/restore@v4
+        with:
+          path: app/src/main/assets/*.onnx
+          key: face-models-v1-${{ runner.os }}-${{ hashFiles('app/build.gradle.kts') }}
+          restore-keys: |
+            face-models-v1-${{ runner.os }}-
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -40,14 +55,34 @@ jobs:
           chmod +x ./gradlew
           ./gradlew --version
 
+      # Download missing models and strictly validate both SHA-256 values before any build.
+      - name: Prepare and verify face models
+        run: ./gradlew --no-daemon :app:downloadFaceModels --stacktrace
+
+      # Save immediately after verification, so later test/build failures do not lose the cache.
+      - name: Save verified face models cache
+        if: steps.cache-face-models.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: app/src/main/assets/*.onnx
+          key: face-models-v1-${{ runner.os }}-${{ hashFiles('app/build.gradle.kts') }}
+
       - name: Clean project
         run: ./gradlew --no-daemon clean
 
       - name: Run unit tests
         run: ./gradlew --no-daemon testDebugUnitTest --stacktrace
 
-      - name: Build debug APK
-        run: ./gradlew --no-daemon assembleDebug --stacktrace
+      - name: Build debug and release APKs
+        run: ./gradlew --no-daemon assembleDebug assembleRelease --stacktrace
+
+      - name: Verify bundled face models in both APKs
+        run: |
+          for APK in app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/release/app-release-unsigned.apk; do
+            test -f "$APK"
+            unzip -l "$APK" | grep -q 'assets/det_10g.onnx'
+            unzip -l "$APK" | grep -q 'assets/adaface_ir_50.onnx'
+          done
 
       - name: Calculate APK SHA-256
         run: |

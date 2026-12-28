@@ -116,7 +116,7 @@ private fun PrimeFaceSearchApp() {
             }
         } catch (e: Exception) {
             modelStatus = FaceModelManager.status(context)
-            modelError = e.message ?: "Не вдалося встановити вбудовані моделі RetinaFace / ArcFace."
+            modelError = e.message ?: "Не вдалося встановити вбудовані моделі SCRFD-10G / AdaFace."
         } finally {
             isDownloadingModels = false
         }
@@ -475,9 +475,9 @@ private fun HomeSection() {
         Column(modifier = Modifier.padding(16.dp)) {
             Text("PRIME FACE SEARCH", color = MaterialTheme.colorScheme.primary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
             Spacer(modifier = Modifier.height(8.dp))
-            Text("Локальний пошук облич на основі RetinaFace та ArcFace MobileFaceNet. Усі дані обробляються на пристрої.", color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp)
+            Text("Локальний пошук облич на основі SCRFD-10G та AdaFace MobileFaceNet. Усі дані обробляються на пристрої.", color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp)
             Spacer(modifier = Modifier.height(12.dp))
-            listOf("• Імпорт фотографій", "• Виявлення облич через RetinaFace", "• ArcFace MobileFaceNet embeddings", "• Порівняння облич", "• Реальний пошук у відкритих пошукових системах", "• Відкриття знайдених сторінок за посиланнями", "• AES-256-GCM шифрування", "• 8 тем оформлення", "• Центр діагностики").forEach {
+            listOf("• Імпорт фотографій", "• Виявлення облич через SCRFD-10G", "• AdaFace MobileFaceNet embeddings", "• Порівняння облич", "• Реальний пошук у відкритих пошукових системах", "• Відкриття знайдених сторінок за посиланнями", "• AES-256-GCM шифрування", "• 8 тем оформлення", "• Центр діагностики").forEach {
                 Text(it, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f), fontSize = 12.sp, modifier = Modifier.padding(vertical = 2.dp))
             }
         }
@@ -551,10 +551,10 @@ private fun ModelsSection(
 ) {
     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(16.dp)) {
-            Text("МОДЕЛІ RetinaFace / ArcFace", color = MaterialTheme.colorScheme.primary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            Text("МОДЕЛІ SCRFD-10G / AdaFace", color = MaterialTheme.colorScheme.primary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
             Spacer(modifier = Modifier.height(8.dp))
-            Text("RetinaFace: ${if (modelStatus.retinaFaceReady) "✅ готова" else "❌ відсутня"}", color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp)
-            Text("ArcFace: ${if (modelStatus.arcFaceReady) "✅ готова" else "❌ відсутня"}", color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp)
+            Text("SCRFD-10G: ${if (modelStatus.scrfdReady) "✅ готова" else "❌ відсутня"}", color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp)
+            Text("AdaFace: ${if (modelStatus.adaFaceReady) "✅ готова" else "❌ відсутня"}", color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp)
             Text("Розмір: ${modelStatus.totalBytes / 1024 / 1024} MB", color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f), fontSize = 12.sp)
             Spacer(modifier = Modifier.height(12.dp))
             if (isInstalling) {
@@ -829,8 +829,8 @@ private fun DiagnosticsSectionFull(
             app?.let { a ->
                 Spacer(modifier = Modifier.height(8.dp))
                 Text("ПРОГРАМА", color = MaterialTheme.colorScheme.primary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                Text("RetinaFace: ${if (a.retinaFaceReady) "✅" else "❌"}", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp)
-                Text("ArcFace: ${if (a.arcFaceReady) "✅" else "❌"}", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp)
+                Text("SCRFD-10G: ${if (a.scrfdReady) "✅" else "❌"}", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp)
+                Text("AdaFace: ${if (a.adaFaceReady) "✅" else "❌"}", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp)
                 Text("ONNX Runtime: ${if (a.onnxRuntimeAvailable) "✅" else "❌"}", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp)
                 Text("Проіндексовано фото: ${a.indexedPhotoCount}", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp)
                 Text("Проіндексовано облич: ${a.indexedFaceCount}", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp)

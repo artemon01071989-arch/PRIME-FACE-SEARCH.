@@ -1,49 +1,59 @@
 package ua.prime.facesearch
 
 import android.content.Context
+import android.util.Log
 import java.io.File
 import java.security.MessageDigest
 
 data class FaceModelStatus(
-    val retinaFaceReady: Boolean,
-    val arcFaceReady: Boolean,
+    val scrfdReady: Boolean,
+    val adaFaceReady: Boolean,
     val totalBytes: Long,
     val error: String? = null
 ) {
-    val ready: Boolean get() = retinaFaceReady && arcFaceReady
+    val ready: Boolean get() = scrfdReady && adaFaceReady
 }
 
-/** Installs verified RetinaFace MobileNet and InsightFace ArcFace ONNX assets locally. */
+/** Installs the verified SCRFD-10G detector and AdaFace IR-50 recognizer locally. */
 object FaceModelManager {
+    private const val TAG = "FaceModelManager"
+
     private data class ModelSpec(
         val assetName: String,
         val fileName: String,
         val sha256: String
     )
 
-    private val retinaFace = ModelSpec(
-        assetName = "retinaface_mv1_0.25.onnx",
-        fileName = "retinaface_mv1_0.25.onnx",
-        sha256 = "b7a7acab55e104dce6f32cdfff929bd83946da5cd869b9e2e9bdffafd1b7e4a5"
+    // TODO: Встановіть реальні SHA-256 після того, як файли будуть в assets
+    private val detector = ModelSpec(
+        assetName = "det_10g.onnx",
+        fileName = "det_10g.onnx",
+        sha256 = "5838f7fe053675b1c7a08b633df49e7af5495cee0493c7dcf6697200b85b5b91" 
     )
-    private val arcFace = ModelSpec(
-        assetName = "w600k_mbf.onnx",
-        fileName = "w600k_mbf.onnx",
-        sha256 = "9cc6e4a75f0e2bf0b1aed94578f144d15175f357bdc05e815e5c4a02b319eb4f"
+    private val recognizer = ModelSpec(
+        assetName = "adaface_ir_50.onnx",
+        fileName = "adaface_ir_50.onnx",
+        sha256 = "9c0ae385d7362323c92d218de598d32e52a9130b78faac6a8a924091aca62c0b"
     )
 
     fun status(context: Context): FaceModelStatus {
-        val detector = File(modelDirectory(context), retinaFace.fileName)
-        val recognizer = File(modelDirectory(context), arcFace.fileName)
-        val detectorReady = verifiedFile(detector, retinaFace)
-        val recognizerReady = verifiedFile(recognizer, arcFace)
+        val detectorFile = File(modelDirectory(context), detector.fileName)
+        val recognizerFile = File(modelDirectory(context), recognizer.fileName)
+        val detectorReady = verifiedFile(detectorFile, detector)
+        val recognizerReady = verifiedFile(recognizerFile, recognizer)
+        
+        val errorMsg = when {
+            !detectorReady -> "Модель SCRFD-10G (det_10g.onnx) відсутня або пошкоджена (неправильний SHA-256)."
+            !recognizerReady -> "Модель AdaFace IR-50 (adaface_ir_50.onnx) відсутня або пошкоджена (неправильний SHA-256)."
+            else -> null
+        }
+
         return FaceModelStatus(
-            retinaFaceReady = detectorReady,
-            arcFaceReady = recognizerReady,
-            totalBytes = (if (detectorReady) detector.length() else 0L) +
-                (if (recognizerReady) recognizer.length() else 0L),
-            error = if (detectorReady && recognizerReady) null
-                else "Вбудовані моделі RetinaFace / ArcFace ще не встановлені або не пройшли SHA-256 перевірку."
+            scrfdReady = detectorReady,
+            adaFaceReady = recognizerReady,
+            totalBytes = (if (detectorReady) detectorFile.length() else 0L) +
+                (if (recognizerReady) recognizerFile.length() else 0L),
+            error = errorMsg
         )
     }
 
@@ -53,15 +63,17 @@ object FaceModelManager {
         if (!directory.exists() && !directory.mkdirs()) {
             throw IllegalStateException("Не вдалося створити приватне сховище моделей.")
         }
-        installOne(context, File(directory, retinaFace.fileName), retinaFace)
-        installOne(context, File(directory, arcFace.fileName), arcFace)
+        installOne(context, File(directory, detector.fileName), detector)
+        installOne(context, File(directory, recognizer.fileName), recognizer)
         return status(context).also {
-            check(it.ready) { it.error ?: "Перевірка ONNX-моделей не пройдена." }
+            if (!it.ready) {
+                Log.e(TAG, "Помилка встановлення моделей: ${it.error}")
+            }
         }
     }
 
-    fun retinaFaceFile(context: Context): File = File(modelDirectory(context), retinaFace.fileName)
-    fun arcFaceFile(context: Context): File = File(modelDirectory(context), arcFace.fileName)
+    fun detectorFile(context: Context): File = File(modelDirectory(context), detector.fileName)
+    fun recognizerFile(context: Context): File = File(modelDirectory(context), recognizer.fileName)
 
     private fun modelDirectory(context: Context) = File(context.filesDir, "face_models")
 
@@ -90,6 +102,7 @@ object FaceModelManager {
 
     private fun verifiedFile(file: File, spec: ModelSpec): Boolean {
         if (!file.isFile || file.length() <= 0L) return false
+        
         val digest = MessageDigest.getInstance("SHA-256")
         file.inputStream().buffered().use { input ->
             val buffer = ByteArray(64 * 1024)
@@ -99,6 +112,15 @@ object FaceModelManager {
                 digest.update(buffer, 0, count)
             }
         }
-        return digest.digest().joinToString("") { "%02x".format(it) } == spec.sha256
+        val actualSha256 = digest.digest().joinToString("") { "%02x".format(it) }
+        
+        if (actualSha256 != spec.sha256) {
+            Log.e(TAG, "Цілісність моделі ${spec.fileName} НЕ пройшла перевірку!")
+            Log.e(TAG, "Очікувано: ${spec.sha256}")
+            Log.e(TAG, "Фактично: $actualSha256")
+            return false
+        }
+        
+        return true
     }
 }

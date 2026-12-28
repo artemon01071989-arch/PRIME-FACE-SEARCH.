@@ -1,0 +1,11 @@
+# AdaFace IR-50 model notice
+
+Model file: `adaface_ir_50.onnx`
+
+Publisher: https://github.com/yakhyo/adaface-onnx/releases/tag/weights
+
+Architecture: AdaFace IR-50, 512-dimensional face embedding, trained on WebFace4M. The publisher reports IJBB TAR@FAR=0.01% of 95.44% and IJBC TAR@FAR=0.01% of 96.98% for this checkpoint. These are upstream benchmark results, not a guarantee of app-level accuracy.
+
+SHA-256: `9c0ae385d7362323c92d218de598d32e52a9130b78faac6a8a924091aca62c0b`
+
+The ONNX exporter repository is MIT-licensed. This does not automatically establish the license of the pretrained checkpoint or the WebFace4M training data. Review the upstream model and dataset terms before redistribution or commercial use.

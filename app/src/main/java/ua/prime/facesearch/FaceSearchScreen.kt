@@ -639,6 +639,8 @@ fun FaceSearchScreen() {
                 Text("СТАН ПОШУКОВИХ ДЖЕРЕЛ", color = MaterialTheme.colorScheme.primary, fontSize = 12.sp)
                 internetSourceStatuses.forEach { source ->
                     val sourceLabel = when (source.status) {
+                        SourceStatus.PENDING -> "Очікує запуску"
+                        SourceStatus.SEARCHING -> "Виконується пошук…"
                         SourceStatus.COMPLETED -> "Працює · ${source.resultCount} результатів"
                         SourceStatus.UNAVAILABLE -> "Немає результатів"
                         SourceStatus.ERROR -> "Помилка: ${source.errorMessage ?: "джерело недоступне"}"

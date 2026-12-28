@@ -1,0 +1,50 @@
+name: Web Detection Service CI
+
+on:
+  push:
+    branches:
+      - feature/google-web-face-search
+    paths:
+      - "web-detection-service/**"
+      - ".github/workflows/web-detection-ci.yml"
+  pull_request:
+    paths:
+      - "web-detection-service/**"
+      - ".github/workflows/web-detection-ci.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: web-detection-service
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: web-detection-service/package-lock.json
+      - name: Check JavaScript syntax
+        run: node --check server.js
+      - name: Install locked dependencies
+        run: npm install --package-lock-only --ignore-scripts && npm ci --omit=dev
+      - name: Verify service starts and health endpoint responds
+        env:
+          PRIME_API_TOKEN: ci-test-token
+        run: |
+          node server.js > /tmp/prime-web-detection.log 2>&1 &
+          SERVICE_PID=$!
+          trap 'kill "$SERVICE_PID" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 20); do
+            if curl --fail --silent http://127.0.0.1:8080/health | grep -q '"ok":true'; then
+              exit 0
+            fi
+            sleep 1
+          done
+          cat /tmp/prime-web-detection.log
+          exit 1

@@ -10,10 +10,12 @@ on:
       - feat/no-api-internet-image-search
       - fix/face-compare-and-image-download
       - fix/runtime-model-inference-self-test
+      - feat/safe-reverse-image-share
   pull_request:
     branches:
       - main
       - fix/ci-setup
+      - fix/runtime-model-inference-self-test
   workflow_dispatch:
 
 concurrency:

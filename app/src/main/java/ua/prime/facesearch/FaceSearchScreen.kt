@@ -352,7 +352,7 @@ fun FaceSearchScreen() {
         working = true
         error = null
         internetMatches = emptyList()
-        status = "Пошук публічних зображень через Bing Images і Google Images (без API)…"
+        status = "Пошук публічних зображень через Bing Images, Google Images і Yahoo Images (без платного API)…"
         scope.launch {
             try {
                 val referenceFaces = withContext(Dispatchers.IO) {

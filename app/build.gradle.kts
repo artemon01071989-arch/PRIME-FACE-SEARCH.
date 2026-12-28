@@ -178,6 +178,6 @@ tasks.matching { it.name.startsWith("merge") && it.name.endsWith("Assets") }.con
 }
 
 // Ensure all lint tasks depend on model downloading
-tasks.matching { it.name.startsWith("lint") }.configureEach {
+tasks.matching { it.name.contains("lint", ignoreCase = true) }.configureEach {
     dependsOn(downloadFaceModels)
 }

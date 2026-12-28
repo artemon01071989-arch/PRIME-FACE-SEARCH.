@@ -121,3 +121,9 @@ val downloadFaceModels by tasks.registering {
 tasks.matching { it.name.startsWith("merge") && it.name.endsWith("Assets") }.configureEach {
     dependsOn(downloadFaceModels)
 }
+
+// Lint's release model also reads the generated assets directory. Declare the
+// producer dependency explicitly so Gradle 8.9 does not fail task validation.
+tasks.matching { it.name.endsWith("LintVitalReportModel") }.configureEach {
+    dependsOn(downloadFaceModels)
+}

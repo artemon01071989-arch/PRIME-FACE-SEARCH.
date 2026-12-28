@@ -32,6 +32,28 @@ class FaceComparisonReportTest {
     }
 
     @Test
+    fun reportChoosesBestPairAcrossGroupPhotos() {
+        val firstPhoto = LocalFaceAnalysis(
+            200, 200,
+            listOf(
+                LocalFaceMatch(1, 0f, 0f, 40f, 40f, 0.9f, floatArrayOf(0f, 1f, 0f)),
+                LocalFaceMatch(2, 50f, 50f, 60f, 60f, 0.9f, floatArrayOf(1f, 0f, 0f))
+            )
+        )
+        val secondPhoto = LocalFaceAnalysis(
+            200, 200,
+            listOf(
+                LocalFaceMatch(1, 0f, 0f, 40f, 40f, 0.9f, floatArrayOf(1f, 0f, 0f)),
+                LocalFaceMatch(2, 50f, 50f, 60f, 60f, 0.9f, floatArrayOf(0f, 1f, 0f))
+            )
+        )
+        val report = FaceComparisonReportBuilder.build(firstPhoto, secondPhoto)
+        assertEquals(100, report.similarityPercent)
+        assertTrue(report.warnings.any { it.contains("найкращу пару") })
+        assertTrue(report.warnings.any { it.contains("4 можливі пари") })
+    }
+
+    @Test
     fun reportWithLowQualityShowsWarning() {
         val a1 = analysis(100, 100, face(5f, 5f, 0.1f))
         val a2 = analysis(100, 100, face(30f, 30f, 0.9f))

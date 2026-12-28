@@ -86,13 +86,15 @@ jobs:
         run: ./gradlew --no-daemon testDebugUnitTest --stacktrace
 
       - name: Run Android model inference smoke test
+        timeout-minutes: 20
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35
           arch: x86_64
           profile: pixel_2
           disable-animations: true
-          script: ./gradlew --no-daemon :app:connectedDebugAndroidTest --stacktrace
+          emulator-options: -no-window -no-audio -no-boot-anim -camera-back none -camera-front none -gpu swiftshader_indirect
+          script: timeout 15m ./gradlew --no-daemon :app:connectedDebugAndroidTest --stacktrace
 
       - name: Build debug and release APKs
         run: ./gradlew --no-daemon assembleDebug assembleRelease --stacktrace

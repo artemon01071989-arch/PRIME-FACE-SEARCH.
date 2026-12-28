@@ -109,6 +109,11 @@ fun FaceSearchScreen() {
     var comparisonReport by remember { mutableStateOf<FaceComparisonReport?>(null) }
 
     var internetQuery by remember { mutableStateOf("") }
+    var termSearchEndpoint by remember { mutableStateOf("http://localhost:3000") }
+    var termSearchStatus by remember { mutableStateOf("TermSearch не підключено. Запустіть його в Termux, щоб використовувати додаткові вебджерела.") }
+    var termSearchProviders by remember { mutableStateOf<List<String>>(emptyList()) }
+    var termSearchResults by remember { mutableStateOf<List<TermSearchItem>>(emptyList()) }
+    var termSearchBusy by remember { mutableStateOf(false) }
     var internetConsent by remember { mutableStateOf(false) }
     var internetMatches by remember { mutableStateOf<List<InternetFaceMatch>>(emptyList()) }
     var internetSourceStatuses by remember { mutableStateOf<List<SourceStatusUpdate>>(emptyList()) }
@@ -641,6 +646,75 @@ fun FaceSearchScreen() {
                     }
                 }
             )
+            Spacer(Modifier.height(10.dp))
+            Text("4. ДОДАТКОВИЙ ПОШУК ЧЕРЕЗ TERMSEARCH", color = MaterialTheme.colorScheme.primary, fontSize = 13.sp)
+            Text(
+                "Підключення до окремого TermSearch у Termux на цьому телефоні. Запит надсилається лише на localhost; результати — вебсторінки, а не біометричні збіги облич.",
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
+                fontSize = 10.sp
+            )
+            OutlinedTextField(
+                value = termSearchEndpoint,
+                onValueChange = { termSearchEndpoint = it },
+                label = { Text("Локальна адреса TermSearch") },
+                singleLine = true,
+                enabled = !termSearchBusy,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                Button(
+                    onClick = {
+                        termSearchBusy = true
+                        scope.launch {
+                            try {
+                                termSearchProviders = withContext(Dispatchers.IO) { TermSearchClient.health(termSearchEndpoint) }
+                                termSearchStatus = "Підключено. Джерела: ${termSearchProviders.joinToString().ifBlank { "не повідомлено" }}"
+                            } catch (e: Exception) {
+                                termSearchStatus = e.message ?: "Не вдалося підключитися до TermSearch."
+                                termSearchProviders = emptyList()
+                            } finally { termSearchBusy = false }
+                        }
+                    },
+                    enabled = !termSearchBusy,
+                    modifier = Modifier.weight(1f)
+                ) { Text("ПЕРЕВІРИТИ") }
+                Button(
+                    onClick = {
+                        val query = internetQuery.trim()
+                        if (query.isBlank()) {
+                            termSearchStatus = "Спочатку введіть ключові слова в полі пошуку вище."
+                        } else {
+                            termSearchBusy = true
+                            termSearchResults = emptyList()
+                            scope.launch {
+                                try {
+                                    val response = withContext(Dispatchers.IO) { TermSearchClient.search(query, termSearchEndpoint) }
+                                    termSearchResults = response.items
+                                    termSearchProviders = response.providers
+                                    termSearchStatus = "TermSearch: ${response.total} результатів. Джерела: ${response.providers.joinToString().ifBlank { "не повідомлено" }}"
+                                } catch (e: Exception) {
+                                    termSearchStatus = e.message ?: "Пошук TermSearch не вдався."
+                                } finally { termSearchBusy = false }
+                            }
+                        }
+                    },
+                    enabled = !termSearchBusy && internetQuery.isNotBlank(),
+                    modifier = Modifier.weight(1f)
+                ) { Text("ШУКАТИ") }
+            }
+            Text(termSearchStatus, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f), fontSize = 10.sp)
+            termSearchResults.forEachIndexed { index, item ->
+                Column(
+                    modifier = Modifier.fillMaxWidth().clickable {
+                        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(item.url))) }
+                            .onFailure { termSearchStatus = "Не вдалося відкрити результат: ${it.message}" }
+                    }.padding(vertical = 5.dp)
+                ) {
+                    Text("${index + 1}. ${item.title}", color = MaterialTheme.colorScheme.primary, fontSize = 12.sp, maxLines = 2)
+                    if (item.snippet.isNotBlank()) Text(item.snippet, color = MaterialTheme.colorScheme.onSurface, fontSize = 10.sp, maxLines = 3)
+                    Text(item.engine, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f), fontSize = 9.sp)
+                }
+            }
             if (internetSourceStatuses.isNotEmpty()) {
                 Text("ПІДСУМКИ ПОШУКОВИХ ДЖЕРЕЛ", color = MaterialTheme.colorScheme.primary, fontSize = 12.sp)
                 internetSourceStatuses.forEach { source ->

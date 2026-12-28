@@ -66,7 +66,8 @@ object SearchAggregator {
 
     /**
      * Dedicated no-paid-key image search path. This queries public Bing Images, Google Images, and Yahoo Images HTML pages;
-     * downloaded candidates must still be checked locally against the reference face.
+     * Downloaded candidates are ranked locally by whole-image average-hash similarity.
+     * This is not face detection, biometric matching, or person identification.
      */
     suspend fun searchImages(query: String): Pair<List<SearchResultItem>, List<SourceStatusUpdate>> {
         // Bing may throttle automated HTML requests. Try two independent public

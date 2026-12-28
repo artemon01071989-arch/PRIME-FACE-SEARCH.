@@ -109,8 +109,14 @@ fun FaceSearchScreen() {
     var comparisonReport by remember { mutableStateOf<FaceComparisonReport?>(null) }
 
     var internetQuery by remember { mutableStateOf("") }
+    var termSearchEndpoint by remember { mutableStateOf("http://localhost:3000") }
+    var termSearchStatus by remember { mutableStateOf("TermSearch не підключено. Запустіть його в Termux, щоб використовувати додаткові вебджерела.") }
+    var termSearchProviders by remember { mutableStateOf<List<String>>(emptyList()) }
+    var termSearchResults by remember { mutableStateOf<List<TermSearchItem>>(emptyList()) }
+    var termSearchBusy by remember { mutableStateOf(false) }
     var internetConsent by remember { mutableStateOf(false) }
     var internetMatches by remember { mutableStateOf<List<InternetFaceMatch>>(emptyList()) }
+    var internetSourceStatuses by remember { mutableStateOf<List<SourceStatusUpdate>>(emptyList()) }
     var indexedPhotos by remember { mutableStateOf<List<IndexedPhoto>>(emptyList()) }
     var restoringLibrary by remember { mutableStateOf(true) }
     var hits by remember { mutableStateOf<List<IndexedFaceSearchHit>>(emptyList()) }
@@ -433,11 +439,13 @@ fun FaceSearchScreen() {
         working = true
         error = null
         internetMatches = emptyList()
+        internetSourceStatuses = emptyList()
         status = "Пошук публічних зображень за ключовими словами…"
         scope.launch {
             try {
                 val referenceHash = withContext(Dispatchers.Default) { averageImageHash(reference) }
                 val (candidates, sourceStatuses) = SearchAggregator.searchImages(submittedQuery)
+                internetSourceStatuses = sourceStatuses
                 if (candidates.isEmpty()) {
                     val details = sourceStatuses.mapNotNull { source ->
                         source.errorMessage?.let { "${source.sourceName}: $it" }
@@ -446,7 +454,7 @@ fun FaceSearchScreen() {
                         "Пошуковики не повернули доступних зображень. Спробуйте інші ключові слова або повторіть пізніше."
                     })
                 }
-                status = "Отримано ${candidates.size} посилань. Завантажую доступні зображення та порівнюю їх локально…"
+                status = "Отримано ${candidates.size} посилань. Завантажую зображення та оцінюю візуальну схожість усього кадру локально (не обличчя)…"
                 val matches = mutableListOf<InternetFaceMatch>()
                 var rejected = 0
                 var firstCandidateError: String? = null
@@ -627,11 +635,99 @@ fun FaceSearchScreen() {
                 enabled = queryBitmap != null && internetQuery.isNotBlank() && !working,
                 modifier = Modifier.fillMaxWidth()
             ) { Text(if (working) "ШУКАЮ ЗОБРАЖЕННЯ…" else "ЗНАЙТИ ПУБЛІЧНІ ЗОБРАЖЕННЯ") }
-            Button(
-                onClick = { openVisualImageSearch() },
-                enabled = queryBitmap != null && !working,
+            FreeSearchToolsSection(
+                hasReference = queryBitmap != null && !working,
+                onShareReference = { openVisualImageSearch() },
+                onOpenService = { serviceUrl ->
+                    try {
+                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(serviceUrl)))
+                    } catch (e: Exception) {
+                        error = "Не вдалося відкрити зовнішній сервіс: ${e.message ?: e.javaClass.simpleName}"
+                    }
+                }
+            )
+            Spacer(Modifier.height(10.dp))
+            Text("4. ДОДАТКОВИЙ ПОШУК ЧЕРЕЗ TERMSEARCH", color = MaterialTheme.colorScheme.primary, fontSize = 13.sp)
+            Text(
+                "Спочатку в Termux виконайте: pkg install nodejs-lts && npm install -g termsearch && termsearch start. Потім PRIME підключиться до localhost. Результати — вебсторінки, а не біометричні збіги облич.",
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
+                fontSize = 10.sp
+            )
+            OutlinedTextField(
+                value = termSearchEndpoint,
+                onValueChange = { termSearchEndpoint = it },
+                label = { Text("Локальна адреса TermSearch") },
+                singleLine = true,
+                enabled = !termSearchBusy,
                 modifier = Modifier.fillMaxWidth()
-            ) { Text("ВІДКРИТИ ЗОВНІШНІЙ ПОШУК ЗА ФОТО") }
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                Button(
+                    onClick = {
+                        termSearchBusy = true
+                        scope.launch {
+                            try {
+                                termSearchProviders = withContext(Dispatchers.IO) { TermSearchClient.health(termSearchEndpoint) }
+                                termSearchStatus = "Підключено. Джерела: ${termSearchProviders.joinToString().ifBlank { "не повідомлено" }}"
+                            } catch (e: Exception) {
+                                termSearchStatus = e.message ?: "Не вдалося підключитися до TermSearch."
+                                termSearchProviders = emptyList()
+                            } finally { termSearchBusy = false }
+                        }
+                    },
+                    enabled = !termSearchBusy,
+                    modifier = Modifier.weight(1f)
+                ) { Text("ПЕРЕВІРИТИ") }
+                Button(
+                    onClick = {
+                        val query = internetQuery.trim()
+                        if (query.isBlank()) {
+                            termSearchStatus = "Спочатку введіть ключові слова в полі пошуку вище."
+                        } else {
+                            termSearchBusy = true
+                            termSearchResults = emptyList()
+                            scope.launch {
+                                try {
+                                    val response = withContext(Dispatchers.IO) { TermSearchClient.search(query, termSearchEndpoint) }
+                                    termSearchResults = response.items
+                                    termSearchProviders = response.providers
+                                    termSearchStatus = "TermSearch: ${response.total} результатів. Джерела: ${response.providers.joinToString().ifBlank { "не повідомлено" }}"
+                                } catch (e: Exception) {
+                                    termSearchStatus = e.message ?: "Пошук TermSearch не вдався."
+                                } finally { termSearchBusy = false }
+                            }
+                        }
+                    },
+                    enabled = !termSearchBusy && internetQuery.isNotBlank(),
+                    modifier = Modifier.weight(1f)
+                ) { Text("ШУКАТИ") }
+            }
+            Text(termSearchStatus, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f), fontSize = 10.sp)
+            termSearchResults.forEachIndexed { index, item ->
+                Column(
+                    modifier = Modifier.fillMaxWidth().clickable {
+                        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(item.url))) }
+                            .onFailure { termSearchStatus = "Не вдалося відкрити результат: ${it.message}" }
+                    }.padding(vertical = 5.dp)
+                ) {
+                    Text("${index + 1}. ${item.title}", color = MaterialTheme.colorScheme.primary, fontSize = 12.sp, maxLines = 2)
+                    if (item.snippet.isNotBlank()) Text(item.snippet, color = MaterialTheme.colorScheme.onSurface, fontSize = 10.sp, maxLines = 3)
+                    Text(item.engine, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f), fontSize = 9.sp)
+                }
+            }
+            if (internetSourceStatuses.isNotEmpty()) {
+                Text("ПІДСУМКИ ПОШУКОВИХ ДЖЕРЕЛ", color = MaterialTheme.colorScheme.primary, fontSize = 12.sp)
+                internetSourceStatuses.forEach { source ->
+                    val sourceLabel = when (source.status) {
+                        SourceStatus.PENDING -> "Очікує запуску"
+                        SourceStatus.SEARCHING -> "Виконується пошук…"
+                        SourceStatus.COMPLETED -> "Завершено · ${source.resultCount} результатів"
+                        SourceStatus.UNAVAILABLE -> "Немає результатів"
+                        SourceStatus.ERROR -> "Помилка: ${source.errorMessage ?: "джерело недоступне"}"
+                    }
+                    Text("${source.sourceName}: $sourceLabel", color = if (source.status == SourceStatus.ERROR) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f), fontSize = 10.sp)
+                }
+            }
             if (internetMatches.isNotEmpty()) {
                 Text("ЗНАЙДЕНІ ПУБЛІЧНІ ЗОБРАЖЕННЯ", color = MaterialTheme.colorScheme.primary, fontSize = 14.sp)
                 internetMatches.forEachIndexed { index, item ->

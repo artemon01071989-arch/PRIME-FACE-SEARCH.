@@ -14,6 +14,7 @@ on:
       - feat/restore-internet-image-search
       - feat/google-lens-image-search
       - feat/api-free-public-image-search
+      - feature/termsearch-local-companion
   pull_request:
     branches:
       - main

@@ -61,10 +61,23 @@ object SearchAggregator {
         val statuses: List<SourceStatusUpdate>
     )
 
-    suspend fun search(query: String): Pair<List<SearchResultItem>, List<SourceStatusUpdate>> {
+    suspend fun search(query: String): Pair<List<SearchResultItem>, List<SourceStatusUpdate>> =
+        searchSources(query, sources)
+
+    /**
+     * Dedicated no-key image search path. This queries Bing Images HTML only;
+     * downloaded candidates must still be checked locally against the reference face.
+     */
+    suspend fun searchImages(query: String): Pair<List<SearchResultItem>, List<SourceStatusUpdate>> =
+        searchSources(query, listOf(webSources.first { it.parser == "Bing Images" }))
+
+    private suspend fun searchSources(
+        query: String,
+        selectedSources: List<SearchSource>
+    ): Pair<List<SearchResultItem>, List<SourceStatusUpdate>> {
         require(query.isNotBlank()) { "Введіть пошуковий запит." }
         return coroutineScope {
-            sources.map { source ->
+            selectedSources.map { source ->
                 async(Dispatchers.IO) {
                     requestSlots.withPermit {
                     try {
@@ -93,11 +106,16 @@ object SearchAggregator {
                                 .filter { item -> source.siteDomain?.let { isFromDomain(item.url, it) } ?: true }
                                 .map { it.copy(source = source.name) }
                                 .distinctBy { it.url.lowercase().trimEnd('/') }
+                            val challenge = if (items.isEmpty()) challengeMessage(document) else null
                             SourceStatusUpdate(
                                 sourceName = source.name,
-                                status = if (items.isEmpty()) SourceStatus.UNAVAILABLE else SourceStatus.COMPLETED,
+                                status = when {
+                                    items.isNotEmpty() -> SourceStatus.COMPLETED
+                                    challenge != null -> SourceStatus.ERROR
+                                    else -> SourceStatus.UNAVAILABLE
+                                },
                                 resultCount = items.size,
-                                errorMessage = if (items.isEmpty()) "Пошукова система не повернула розпізнаних результатів або показала CAPTCHA." else null
+                                errorMessage = challenge ?: if (items.isEmpty()) "Пошукова система не повернула результатів у підтримуваному форматі." else null
                             ) to items
                         }
                     } catch (e: CancellationException) {
@@ -115,6 +133,17 @@ object SearchAggregator {
             }.awaitAll().let { batches ->
                 batches.flatMap { it.second } to batches.map { it.first }
             }
+        }
+    }
+
+    internal fun challengeMessage(document: org.jsoup.nodes.Document): String? {
+        val text = (document.title() + " " + document.body()?.text().orEmpty()).lowercase()
+        return when {
+            "captcha" in text || "verify you are human" in text || "prove you are not a robot" in text ->
+                "Пошуковик показав CAPTCHA. Спробуйте пізніше або відкрийте пошук у браузері."
+            "unusual traffic" in text || "automated requests" in text || "robot check" in text ->
+                "Пошуковик тимчасово обмежив автоматичні запити. Повторіть спробу пізніше."
+            else -> null
         }
     }
 

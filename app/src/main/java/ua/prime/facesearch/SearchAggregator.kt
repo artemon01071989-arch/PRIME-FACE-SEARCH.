@@ -65,7 +65,7 @@ object SearchAggregator {
         searchSources(query, sources)
 
     /**
-     * Dedicated no-key image search path. This queries Bing Images HTML only;
+     * Dedicated no-paid-key image search path. This queries public Bing Images, Google Images, and Yahoo Images HTML pages;
      * downloaded candidates must still be checked locally against the reference face.
      */
     suspend fun searchImages(query: String): Pair<List<SearchResultItem>, List<SourceStatusUpdate>> {

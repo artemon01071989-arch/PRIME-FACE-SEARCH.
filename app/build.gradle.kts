@@ -131,9 +131,15 @@ val downloadFaceModels by tasks.registering {
                         } else {
                             // GitHub secondary rate limits require at least one minute before retrying.
                             (60_000L * (1L shl attempt)) + Random.nextLong(0L, 1_001L)
-                        }.coerceAtMost(15 * 60 * 1000L)
-                        
-                        println("Retrying after ${retryDelayMillis} ms.")
+                        }
+                        val errorBody = connection.errorStream?.bufferedReader()?.use { it.readText() }
+                        val date = connection.getHeaderField("Date")
+                        val rateLimitReset = connection.getHeaderField("X-RateLimit-Reset")
+                        println("HTTP 429 diagnostics: url=$url, Retry-After=$retryAfter, Date=$date, RateLimit-Remaining=$rateLimitRemaining, X-RateLimit-Remaining=$xRateLimitRemaining, X-RateLimit-Reset=$rateLimitReset, body=${errorBody?.take(1000)}")
+                        if (retryDelayMillis > 30 * 60 * 1000L) {
+                            throw GradleException("HTTP 429 asks to wait ${retryDelayMillis} ms, exceeding the 30-minute CI retry budget. Stopping without violating Retry-After.")
+                        }
+                        println("Retrying after ${retryDelayMillis} ms (attempt ${attempt + 1}/$maxAttempts).")
                         Thread.sleep(retryDelayMillis)
                     } else {
                         val errorBody = connection.errorStream?.bufferedReader()?.use { it.readText() }
@@ -142,6 +148,9 @@ val downloadFaceModels by tasks.registering {
                                 (if (errorBody.isNullOrBlank()) "" else ": $errorBody")
                         )
                     }
+                } catch (exception: Exception) {
+                    destination.delete()
+                    throw exception
                 } finally {
                     connection.disconnect()
                 }

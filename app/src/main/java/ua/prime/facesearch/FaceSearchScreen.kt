@@ -449,7 +449,7 @@ fun FaceSearchScreen() {
                         "Пошуковики не повернули доступних зображень. Спробуйте інші ключові слова або повторіть пізніше."
                     })
                 }
-                status = "Отримано ${candidates.size} посилань. Завантажую доступні зображення та порівнюю їх локально…"
+                status = "Отримано ${candidates.size} посилань. Завантажую зображення та оцінюю візуальну схожість усього кадру локально (не обличчя)…"
                 val matches = mutableListOf<InternetFaceMatch>()
                 var rejected = 0
                 var firstCandidateError: String? = null

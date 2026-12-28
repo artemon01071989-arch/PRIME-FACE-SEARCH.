@@ -2,6 +2,9 @@ import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
+import kotlin.random.Random
 
 plugins {
     id("com.android.application")
@@ -90,17 +93,63 @@ val downloadFaceModels by tasks.registering {
             return digest.digest().joinToString("") { byte -> "%02x".format(byte) }
         }
         fun download(url: String, destination: File) {
-            val connection = URL(url).openConnection() as HttpURLConnection
-            try {
-                connection.connectTimeout = 30_000
-                connection.readTimeout = 300_000
-                connection.setRequestProperty("User-Agent", "PRIME-FACE-SEARCH-Android-Build")
-                connection.inputStream.use { input ->
-                    destination.outputStream().buffered().use { output -> input.copyTo(output) }
+            val maxAttempts = 5
+            repeat(maxAttempts) { attempt ->
+                val connection = URL(url).openConnection() as HttpURLConnection
+                try {
+                    connection.instanceFollowRedirects = true
+                    connection.connectTimeout = 30_000
+                    connection.readTimeout = 300_000
+                    connection.setRequestProperty("User-Agent", "PRIME-FACE-SEARCH-Android-Build")
+
+                    val responseCode = connection.responseCode
+                    if (responseCode == HttpURLConnection.HTTP_OK) {
+                        connection.inputStream.use { input ->
+                            destination.outputStream().buffered().use { output -> input.copyTo(output) }
+                        }
+                        return
+                    }
+
+                    if (responseCode != 429) {
+                        val errorBody = connection.errorStream?.bufferedReader()?.use { it.readText() }
+                        throw GradleException(
+                            "HTTP $responseCode while downloading $url" +
+                                (if (errorBody.isNullOrBlank()) "" else ": $errorBody")
+                        )
+                    }
+
+                    if (attempt == maxAttempts - 1) {
+                        throw GradleException("HTTP 429 persisted after $maxAttempts attempts while downloading $url")
+                    }
+
+                    val retryAfter = connection.getHeaderField("Retry-After")
+                    val retryAfterMillis = retryAfter?.toLongOrNull()?.let { it * 1_000L }
+                        ?: retryAfter?.let {
+                            runCatching {
+                                (ZonedDateTime.parse(it, DateTimeFormatter.RFC_1123_DATE_TIME).toInstant().toEpochMilli()
+                                    - System.currentTimeMillis()).coerceAtLeast(0L)
+                            }.getOrNull()
+                        }
+                    val backoffMillis = (1L shl attempt) * 1_000L
+                    val jitterMillis = Random.nextLong(0L, 1_001L)
+                    val waitMillis = retryAfterMillis ?: (backoffMillis + jitterMillis)
+
+                    println(
+                        "HTTP 429 while downloading $url; retry ${attempt + 2}/$maxAttempts " +
+                            "after ${waitMillis}ms" +
+                            if (retryAfterMillis != null) " (Retry-After)" else " (exponential backoff + jitter)"
+                    )
+                    try {
+                        Thread.sleep(waitMillis)
+                    } catch (interrupted: InterruptedException) {
+                        Thread.currentThread().interrupt()
+                        throw GradleException("Interrupted while waiting to retry HTTP 429 for $url", interrupted)
+                    }
+                } finally {
+                    connection.disconnect()
                 }
-            } finally {
-                connection.disconnect()
             }
+            throw GradleException("Unable to download $url after $maxAttempts attempts")
         }
         modelFiles.forEach { (fileName, url, expectedSha) ->
             val destination = File(directory, fileName)

@@ -62,8 +62,17 @@ class FacePipeline private constructor(
     fun verifyInference() {
         val probe = Bitmap.createBitmap(112, 112, Bitmap.Config.ARGB_8888)
         try {
-            // Exercises SCRFD tensor creation, inference, named outputs and output shapes.
-            detector.detect(probe)
+            // Keep detector and recognizer failures distinct in the on-device diagnostic.
+            try {
+                // Exercises SCRFD tensor creation, inference, named outputs and output shapes.
+                detector.detect(probe)
+            } catch (error: Exception) {
+                throw IllegalStateException(
+                    "Етап SCRFD-10G (створення сесії / інференс / форми виходів): " +
+                        (error.message ?: error.javaClass.simpleName),
+                    error
+                )
+            }
 
             // Exercises alignment, AdaFace tensor creation, inference and 512-D output.
             val referenceLandmarks = listOf(
@@ -73,9 +82,17 @@ class FacePipeline private constructor(
                 FacePoint(41.5493, 92.3655),
                 FacePoint(70.7299, 92.2041)
             )
-            val embedding = recognizer.embed(probe, referenceLandmarks)
-            check(embedding.size == 512 && embedding.all { it.isFinite() }) {
-                "Самоперевірка AdaFace IR-50 не пройшла: очікується 512 скінченних ознак."
+            try {
+                val embedding = recognizer.embed(probe, referenceLandmarks)
+                check(embedding.size == 512 && embedding.all { it.isFinite() }) {
+                    "Очікується 512 скінченних ознак AdaFace IR-50."
+                }
+            } catch (error: Exception) {
+                throw IllegalStateException(
+                    "Етап AdaFace IR-50 (вирівнювання / інференс / embedding): " +
+                        (error.message ?: error.javaClass.simpleName),
+                    error
+                )
             }
         } finally {
             probe.recycle()

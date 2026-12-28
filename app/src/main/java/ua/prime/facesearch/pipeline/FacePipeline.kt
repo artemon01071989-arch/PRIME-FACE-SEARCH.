@@ -110,25 +110,20 @@ class FacePipeline private constructor(
 internal data class ScrfdOutputNames(val score: String, val bbox: String, val kps: String)
 
 /**
- * Maps the known nine-output SCRFD-10G export layout to semantic roles.
- * Output order is grouped by role, each group ordered by stride 8, 16, 32.
- * Numeric ONNX names are valid and must not be compared with invented aliases.
+ * The bundled SCRFD-10G ONNX graph uses numeric output names. Map them
+ * explicitly; never rely on Set/Map iteration order to infer tensor semantics.
  */
-internal fun mapScrfdOutputNames(names: List<String>): Map<Int, ScrfdOutputNames> {
-    require(names.size == 9) {
-        "SCRFD-10G очікує 9 виходів, отримано ${names.size}: ${names.joinToString()}."
+internal fun mapScrfdOutputNames(names: Collection<String>): Map<Int, ScrfdOutputNames> {
+    val expected = setOf("448", "471", "494", "451", "474", "497", "454", "477", "500")
+    require(names.size == 9 && names.toSet() == expected) {
+        "SCRFD-10G очікує виходи 448/471/494, 451/474/497, 454/477/500; " +
+            "отримано ${names.joinToString()}."
     }
-    require(names.distinct().size == names.size) {
-        "SCRFD-10G містить повторювані імена виходів: ${names.joinToString()}."
-    }
-    val strides = intArrayOf(8, 16, 32)
-    return strides.mapIndexed { index, stride ->
-        stride to ScrfdOutputNames(
-            score = names[index],
-            bbox = names[index + 3],
-            kps = names[index + 6]
-        )
-    }.toMap()
+    return mapOf(
+        8 to ScrfdOutputNames(score = "448", bbox = "451", kps = "454"),
+        16 to ScrfdOutputNames(score = "471", bbox = "474", kps = "477"),
+        32 to ScrfdOutputNames(score = "494", bbox = "497", kps = "500")
+    )
 }
 
 private class OrtSessionBundle(
@@ -222,10 +217,7 @@ private class ScrfdFaceDetector(private val env: OrtEnvironment, model: File) : 
     private val confidenceThreshold = 0.50f
     private val nmsThreshold = 0.40f
 
-    // This bundled SCRFD-10G export exposes numeric graph-output names rather
-    // than the semantic names used by the reference implementation. The exported
-    // graph order is: score(8,16,32), bbox(8,16,32), kps(8,16,32).
-    // Keep the order explicit and validate every tensor length at inference time.
+    // Bind numeric graph-output names explicitly; output Set order is irrelevant.
     private val outputNameByStride: Map<Int, ScrfdOutputNames> =
         mapScrfdOutputNames(outputNames)
 

@@ -27,8 +27,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "20"
-          cache: npm
-          cache-dependency-path: web-detection-service/package-lock.json
       - name: Check JavaScript syntax
         run: node --check server.js
       - name: Install locked dependencies

@@ -143,7 +143,7 @@ object SearchAggregator {
                                 .filter { item -> source.siteDomain?.let { isFromDomain(item.url, it) } ?: true }
                                 .map { it.copy(source = source.name) }
                                 .distinctBy { it.url.lowercase().trimEnd('/') }
-                            val challenge = if (items.isEmpty()) challengeMessage(document) else null
+                            val challenge = if (items.isEmpty() && source.parser != "TermSearch") challengeMessage(document) else null
                             SourceStatusUpdate(
                                 sourceName = source.name,
                                 status = when {

@@ -5,6 +5,7 @@ import java.security.MessageDigest
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import kotlin.random.Random
+import kotlin.math.pow
 
 plugins {
     id("com.android.application")
@@ -119,21 +120,21 @@ val downloadFaceModels by tasks.registering {
                     if (responseCode == 429) {
                         println("HTTP 429 for $url. Headers: Retry-After=$retryAfter, RateLimit-Remaining=$rateLimitRemaining, X-RateLimit-Remaining=$xRateLimitRemaining")
                         
-                        val waitSeconds = if (retryAfter != null) {
-                            if (retryAfter.toLongOrNull() != null) {
-                                retryAfter.toLong()
-                            } else {
-                                runCatching {
-                                    (ZonedDateTime.parse(retryAfter, DateTimeFormatter.RFC_1123_DATE_TIME).toInstant().toEpochMilli()
-                                        - System.currentTimeMillis()) / 1000
-                                }.getOrDefault(30L)
-                            }
+                        val retryDelayMillis = if (retryAfter != null) {
+                            val retryAfterMillis = retryAfter.toLongOrNull()?.let { seconds ->
+                                seconds.coerceAtLeast(0L) * 1000L
+                            } ?: runCatching {
+                                ZonedDateTime.parse(retryAfter, DateTimeFormatter.RFC_1123_DATE_TIME)
+                                    .toInstant().toEpochMilli() - System.currentTimeMillis()
+                            }.getOrDefault(60_000L).coerceAtLeast(0L)
+                            retryAfterMillis + Random.nextLong(0L, 1_001L)
                         } else {
-                            (2.0.pow(attempt).toLong() + Random.nextLong(0, 1000))
-                        }
+                            // GitHub secondary rate limits require at least one minute before retrying.
+                            (60_000L * (1L shl attempt)) + Random.nextLong(0L, 1_001L)
+                        }.coerceAtMost(15 * 60 * 1000L)
                         
-                        println("Retrying after ${maxOf(0, waitSeconds)} seconds.")
-                        Thread.sleep(maxOf(0, waitSeconds) * 1000)
+                        println("Retrying after ${retryDelayMillis} ms.")
+                        Thread.sleep(retryDelayMillis)
                     } else {
                         val errorBody = connection.errorStream?.bufferedReader()?.use { it.readText() }
                         throw GradleException(

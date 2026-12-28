@@ -188,6 +188,23 @@ class SearchAggregatorTest {
 
 
     @Test
+    fun parsesYahooImagesOriginalAndSourcePageUrlsFromPublicHtml() {
+        val html = """
+            <a href="https://images.search.yahoo.com/images/view?imgurl=https%3A%2F%2Fimages.example.org%2Fportrait.jpg&imgrefurl=https%3A%2F%2Fexample.org%2Fprofile">
+              <img alt="Yahoo public portrait" />
+            </a>
+        """.trimIndent()
+        val results = SearchAggregator.parseYahooImages(
+            Jsoup.parse(html, "https://images.search.yahoo.com/search/images")
+        )
+        assertEquals(1, results.size)
+        assertEquals("https://images.example.org/portrait.jpg", results.single().url)
+        assertEquals("Yahoo public portrait", results.single().title)
+        assertEquals("https://example.org/profile", results.single().snippet)
+        assertEquals(SearchResultType.PHOTO, results.single().type)
+    }
+
+    @Test
     fun parsesGoogleImagesResultsFromPublicHtml() {
         val html = """
             <a href="/imgres?imgurl=https%3A%2F%2Fimages.example.org%2Fportrait.jpg&imgrefurl=https%3A%2F%2Fexample.org%2Fprofile">

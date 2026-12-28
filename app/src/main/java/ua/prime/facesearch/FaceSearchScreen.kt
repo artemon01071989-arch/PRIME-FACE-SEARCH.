@@ -46,6 +46,15 @@ import kotlin.math.roundToInt
 import java.net.HttpURLConnection
 import java.net.URL
 
+private data class InternetFaceMatch(
+    val imageUrl: String,
+    val pageUrl: String?,
+    val title: String,
+    val preview: Bitmap,
+    val similarity: Double,
+    val faceCount: Int
+)
+
 @Composable
 fun FaceSearchScreen() {
     val context = LocalContext.current
@@ -67,6 +76,9 @@ fun FaceSearchScreen() {
     var comparisonAnalysis by remember { mutableStateOf<LocalFaceAnalysis?>(null) }
     var comparisonReport by remember { mutableStateOf<FaceComparisonReport?>(null) }
 
+    var internetQuery by remember { mutableStateOf("") }
+    var internetConsent by remember { mutableStateOf(false) }
+    var internetMatches by remember { mutableStateOf<List<InternetFaceMatch>>(emptyList()) }
     var indexedPhotos by remember { mutableStateOf<List<IndexedPhoto>>(emptyList()) }
     var restoringLibrary by remember { mutableStateOf(true) }
     var hits by remember { mutableStateOf<List<IndexedFaceSearchHit>>(emptyList()) }
@@ -329,25 +341,100 @@ fun FaceSearchScreen() {
         }
     }
 
-    fun shareImageForExternalReverseSearch() {
-        val uri = queryUri
-        if (uri == null) {
-            error = "Для передавання потрібне фото, вибране через системний вибір файлів Android. Фото, завантажене лише за URL, спочатку збережіть і виберіть із пристрою."
-            return
-        }
-        runCatching {
-            val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                type = "image/*"
-                putExtra(Intent.EXTRA_STREAM, uri)
-                clipData = android.content.ClipData.newUri(context.contentResolver, "Вибране зображення", uri)
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    fun runInternetFaceSearch() {
+        val reference = queryBitmap
+        val submittedQuery = internetQuery.trim()
+        if (reference == null) { error = "Спочатку виберіть еталонне фото."; return }
+        if (submittedQuery.isBlank()) { error = "Введіть текст для пошуку публічних зображень (наприклад, ім’я або опис)."; return }
+        if (!modelsReady) { error = "Моделі SCRFD-10G / AdaFace IR-50 ще не готові."; return }
+        if (!internetConsent) { error = "Підтвердіть право або згоду на локальне порівняння знайдених публічних зображень."; return }
+        if (working) return
+        working = true
+        error = null
+        internetMatches = emptyList()
+        status = "Пошук публічних зображень через Bing Images і Google Images (без API)…"
+        scope.launch {
+            try {
+                val referenceFaces = withContext(Dispatchers.IO) {
+                    LocalFaceAnalyzer.analyze(context.applicationContext, reference).faces
+                }
+                require(referenceFaces.isNotEmpty()) { "На еталонному фото не знайдено обличчя." }
+                val (candidates, sourceStatuses) = SearchAggregator.searchImages(submittedQuery)
+                if (candidates.isEmpty()) {
+                    val details = sourceStatuses.mapNotNull { status ->
+                        status.errorMessage?.let { "${status.sourceName}: $it" }
+                    }.distinct().joinToString(" · ")
+                    throw IllegalStateException(
+                        details.ifBlank { "Bing Images і Google Images не повернули доступних зображень. Перевірте інтернет-з’єднання або повторіть спробу." }
+                    )
+                }
+                status = "Пошуковики повернули ${candidates.size} кандидатів. Починаю локальну перевірку облич…";
+                val matches = mutableListOf<InternetFaceMatch>()
+                var rejected = 0
+                var firstCandidateError: String? = null
+                for ((index, candidate) in candidates.take(20).withIndex()) {
+                    try {
+                        val match = withContext(Dispatchers.IO) {
+                            val bitmap = downloadFaceBitmap(candidate.url)
+                            try {
+                                val foundFaces = LocalFaceAnalyzer.analyze(context.applicationContext, bitmap).faces
+                                if (foundFaces.isEmpty()) null else {
+                                    val best = referenceFaces.maxOf { sourceFace ->
+                                        foundFaces.maxOf { foundFace ->
+                                            LocalFaceAnalyzer.cosineSimilarity(sourceFace.embedding, foundFace.embedding)
+                                        }
+                                    }
+                                    val scale = minOf(1.0, 320.0 / maxOf(bitmap.width, bitmap.height))
+                                    val preview = if (scale < 1.0) {
+                                        Bitmap.createScaledBitmap(
+                                            bitmap,
+                                            (bitmap.width * scale).toInt().coerceAtLeast(1),
+                                            (bitmap.height * scale).toInt().coerceAtLeast(1),
+                                            true
+                                        )
+                                    } else {
+                                        bitmap.copy(Bitmap.Config.RGB_565, false)
+                                    }
+                                    InternetFaceMatch(
+                                        imageUrl = candidate.url,
+                                        pageUrl = candidate.snippet?.takeIf { it.startsWith("https://", true) },
+                                        title = candidate.title,
+                                        preview = preview,
+                                        similarity = best.coerceIn(-1.0, 1.0),
+                                        faceCount = foundFaces.size
+                                    )
+                                }
+                            } finally {
+                                bitmap.recycle()
+                            }
+                        }
+                        if (match != null) matches.add(match) else rejected++
+                    } catch (e: Exception) {
+                        rejected++
+                        // Keep a useful, bounded diagnostic instead of silently hiding
+                        // every HTTP/TLS/timeout failure behind a rejected counter.
+                        if (firstCandidateError == null) {
+                            firstCandidateError = "${e.javaClass.simpleName}: ${e.message ?: "без деталей"}"
+                        }
+                    }
+                    status = "Перевірено ${index + 1}/${minOf(candidates.size, 20)} зображень · знайдено облич: ${matches.size} · відхилено: $rejected"
+                }
+                internetMatches = matches.sortedByDescending { it.similarity }
+                status = "Пошук завершено: отримано ${candidates.size} кандидатів, локально перевірено ${minOf(candidates.size, 20)}, знайдено з обличчями ${matches.size}. Відхилено/недоступно: $rejected. " +
+                    (firstCandidateError?.let { "Приклад помилки завантаження: $it. " } ?: "") +
+                    "Це не підтвердження особи."
+            } catch (e: OutOfMemoryError) {
+                error = "Недостатньо пам’яті. Пошук зупинено; спробуйте зображення меншого розміру."
+                status = "Інтернет-пошук перервано."
+            } catch (e: Exception) {
+                error = "${e.javaClass.simpleName}: ${e.message ?: "Не вдалося виконати пошук зображень."}"
+                status = "Інтернет-пошук не завершився. Перевірте повідомлення про помилку вище."
+            } finally {
+                working = false
             }
-            context.startActivity(Intent.createChooser(shareIntent, "Передати фото для пошуку його копій"))
-            status = "Виберіть зовнішній сервіс самостійно. Зображення буде передано лише після вашого вибору."
-        }.onFailure {
-            error = "Не вдалося відкрити меню передавання: ${it.message ?: "невідома помилка"}"
         }
     }
+
     fun runComparison() {
         val first = queryBitmap
         val second = comparisonBitmap
@@ -370,16 +457,7 @@ fun FaceSearchScreen() {
                 queryAnalysis = pair.first
                 comparisonAnalysis = pair.second
                 comparisonReport = FaceComparisonReportBuilder.build(pair.first, pair.second)
-                status = when {
-                    pair.first.faces.isEmpty() && pair.second.faces.isEmpty() ->
-                        "На обох фото SCRFD-10G не виявив облич. Перевірте якість, освітлення та ракурс."
-                    pair.first.faces.isEmpty() ->
-                        "На першому фото не виявлено обличчя. Виберіть інше еталонне фото."
-                    pair.second.faces.isEmpty() ->
-                        "На другому фото не виявлено обличчя. Виберіть інше фото."
-                    else ->
-                        "Порівняння завершено: ${pair.first.faces.size} облич на фото 1, ${pair.second.faces.size} на фото 2. Вибрано найкращу пару. Це не підтвердження особи."
-                }
+                status = "Порівняння завершено. Це алгоритмічна оцінка схожості, а не підтвердження особи."
             } catch (e: OutOfMemoryError) {
                 error = "Недостатньо пам’яті для порівняння. Спробуйте зображення меншого розміру."
             } catch (e: Exception) {
@@ -461,23 +539,51 @@ fun FaceSearchScreen() {
             }
 
             Spacer(Modifier.height(12.dp))
-            Spacer(Modifier.height(12.dp))
-            Text("3. ЗОВНІШНІЙ ПОШУК КОПІЙ ЗОБРАЖЕННЯ", color = MaterialTheme.colorScheme.primary, fontSize = 13.sp)
-            Text(
-                "Цей режим передає вибране зображення у зовнішній застосунок, який ви самі оберете (наприклад, сумісний візуальний пошук). PRIME не виконує біометричний пошук людей в інтернеті й не отримує результати зовнішнього сервісу.",
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
-                fontSize = 10.sp
-            )
-            Button(
-                onClick = { shareImageForExternalReverseSearch() },
-                enabled = !working && queryUri != null,
+            Text("3. ПОШУК ПУБЛІЧНИХ ЗОБРАЖЕНЬ В ІНТЕРНЕТІ", color = MaterialTheme.colorScheme.primary, fontSize = 13.sp)
+            OutlinedTextField(
+                value = internetQuery,
+                onValueChange = { internetQuery = it },
+                label = { Text("Текст пошуку зображень") },
+                placeholder = { Text("Ім’я, опис або ключові слова") },
+                singleLine = true,
+                enabled = !working,
                 modifier = Modifier.fillMaxWidth()
-            ) { Text("ПЕРЕДАТИ ФОТО ДЛЯ ПОШУКУ ЙОГО КОПІЙ") }
-            Text(
-                "Конфіденційність: після вибору стороннього застосунку його власні правила визначають, як обробляється фото. Передавання не відбувається автоматично.",
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
-                fontSize = 10.sp
             )
+            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                androidx.compose.material3.Checkbox(
+                    checked = internetConsent,
+                    onCheckedChange = { internetConsent = it },
+                    enabled = !working
+                )
+                Text("Маю право або згоду на обробку зображень, які будуть знайдені.", color = MaterialTheme.colorScheme.onSurface, fontSize = 10.sp)
+            }
+            Text("Пошук виконується через публічну HTML-сторінку Bing Images без API-ключа. Знайдені зображення порівнюються локально на телефоні.", color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f), fontSize = 10.sp)
+            Button(
+                onClick = { runInternetFaceSearch() },
+                enabled = !working && queryBitmap != null && modelsReady && internetQuery.isNotBlank() && internetConsent,
+                modifier = Modifier.fillMaxWidth()
+            ) { Text(if (working) "ПОШУК / ПОРІВНЯННЯ…" else "ШУКАТИ ОБЛИЧЧЯ В ІНТЕРНЕТІ") }
+            if (internetMatches.isNotEmpty()) {
+                Text("ЗНАЙДЕНІ ПУБЛІЧНІ ЗОБРАЖЕННЯ", color = MaterialTheme.colorScheme.primary, fontSize = 14.sp)
+                internetMatches.forEachIndexed { index, item ->
+                    Column(modifier = Modifier.fillMaxWidth().clickable {
+                        val target = item.pageUrl ?: item.imageUrl
+                        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(target))) }
+                            .onFailure { error = "Не вдалося відкрити джерело: ${it.message}" }
+                    }.padding(vertical = 6.dp)) {
+                        AsyncImage(
+                            model = item.preview,
+                            contentDescription = "Знайдене публічне зображення",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxWidth().height(150.dp).clip(RoundedCornerShape(8.dp))
+                        )
+                        Text("${index + 1}. Косинусна схожість: ${"%.3f".format(item.similarity)} · облич: ${item.faceCount}", color = MaterialTheme.colorScheme.primary, fontSize = 12.sp)
+                        Text(item.title, color = MaterialTheme.colorScheme.onSurface, fontSize = 11.sp, maxLines = 2)
+                        Text(item.pageUrl ?: item.imageUrl, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f), fontSize = 9.sp, maxLines = 2)
+                    }
+                }
+            }
+
             Spacer(Modifier.height(12.dp))
             Text("4. ПОРІВНЯННЯ ДВОХ ФОТО", color = MaterialTheme.colorScheme.primary, fontSize = 13.sp)
             Button(onClick = { comparisonPicker.launch(arrayOf("image/*")) }, enabled = !working, modifier = Modifier.fillMaxWidth()) { Text("ВИБРАТИ ДРУГЕ ФОТО") }
@@ -580,10 +686,8 @@ private fun downloadFaceBitmap(rawUrl: String): Bitmap {
             connectTimeout = 15_000
             readTimeout = 30_000
             requestMethod = "GET"
-            // Use a normal mobile browser UA; many public image hosts reject app-specific
-            // or empty user agents even when the image URL is publicly accessible.
-            setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 16; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36")
-            setRequestProperty("Accept", "image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8")
+            setRequestProperty("User-Agent", "PRIME-FACE-SEARCH/1.0")
+            setRequestProperty("Accept", "image/jpeg,image/png,image/webp")
         }
         try {
             connection.connect()

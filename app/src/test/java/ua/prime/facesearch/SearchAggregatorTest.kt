@@ -186,4 +186,22 @@ class SearchAggregatorTest {
         assertTrue(!SearchAggregator.isFromDomain("not a url", "reddit.com"))
     }
 
+
+    @Test
+    fun parsesGoogleImagesResultsFromPublicHtml() {
+        val html = """
+            <a href="/imgres?imgurl=https%3A%2F%2Fimages.example.org%2Fportrait.jpg&imgrefurl=https%3A%2F%2Fexample.org%2Fprofile">
+              <img alt="Public portrait" />
+            </a>
+        """.trimIndent()
+        val results = SearchAggregator.parseGoogleImages(
+            Jsoup.parse(html, "https://www.google.com/search?tbm=isch")
+        )
+        assertEquals(1, results.size)
+        assertEquals("https://images.example.org/portrait.jpg", results.single().url)
+        assertEquals("Public portrait", results.single().title)
+        assertEquals("https://example.org/profile", results.single().snippet)
+        assertEquals(SearchResultType.PHOTO, results.single().type)
+    }
+
 }

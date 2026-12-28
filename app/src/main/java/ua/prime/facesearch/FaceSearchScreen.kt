@@ -111,6 +111,7 @@ fun FaceSearchScreen() {
     var internetQuery by remember { mutableStateOf("") }
     var internetConsent by remember { mutableStateOf(false) }
     var internetMatches by remember { mutableStateOf<List<InternetFaceMatch>>(emptyList()) }
+    var internetSourceStatuses by remember { mutableStateOf<List<SourceStatusUpdate>>(emptyList()) }
     var indexedPhotos by remember { mutableStateOf<List<IndexedPhoto>>(emptyList()) }
     var restoringLibrary by remember { mutableStateOf(true) }
     var hits by remember { mutableStateOf<List<IndexedFaceSearchHit>>(emptyList()) }
@@ -433,11 +434,13 @@ fun FaceSearchScreen() {
         working = true
         error = null
         internetMatches = emptyList()
+        internetSourceStatuses = emptyList()
         status = "Пошук публічних зображень за ключовими словами…"
         scope.launch {
             try {
                 val referenceHash = withContext(Dispatchers.Default) { averageImageHash(reference) }
                 val (candidates, sourceStatuses) = SearchAggregator.searchImages(submittedQuery)
+                internetSourceStatuses = sourceStatuses
                 if (candidates.isEmpty()) {
                     val details = sourceStatuses.mapNotNull { source ->
                         source.errorMessage?.let { "${source.sourceName}: $it" }
@@ -446,7 +449,7 @@ fun FaceSearchScreen() {
                         "Пошуковики не повернули доступних зображень. Спробуйте інші ключові слова або повторіть пізніше."
                     })
                 }
-                status = "Отримано ${candidates.size} посилань. Завантажую доступні зображення та порівнюю їх локально…"
+                status = "Отримано ${candidates.size} посилань. Завантажую зображення та оцінюю візуальну схожість усього кадру локально (не обличчя)…"
                 val matches = mutableListOf<InternetFaceMatch>()
                 var rejected = 0
                 var firstCandidateError: String? = null
@@ -632,6 +635,19 @@ fun FaceSearchScreen() {
                 enabled = queryBitmap != null && !working,
                 modifier = Modifier.fillMaxWidth()
             ) { Text("ВІДКРИТИ ЗОВНІШНІЙ ПОШУК ЗА ФОТО") }
+            if (internetSourceStatuses.isNotEmpty()) {
+                Text("ПІДСУМКИ ПОШУКОВИХ ДЖЕРЕЛ", color = MaterialTheme.colorScheme.primary, fontSize = 12.sp)
+                internetSourceStatuses.forEach { source ->
+                    val sourceLabel = when (source.status) {
+                        SourceStatus.PENDING -> "Очікує запуску"
+                        SourceStatus.SEARCHING -> "Виконується пошук…"
+                        SourceStatus.COMPLETED -> "Завершено · ${source.resultCount} результатів"
+                        SourceStatus.UNAVAILABLE -> "Немає результатів"
+                        SourceStatus.ERROR -> "Помилка: ${source.errorMessage ?: "джерело недоступне"}"
+                    }
+                    Text("${source.sourceName}: $sourceLabel", color = if (source.status == SourceStatus.ERROR) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f), fontSize = 10.sp)
+                }
+            }
             if (internetMatches.isNotEmpty()) {
                 Text("ЗНАЙДЕНІ ПУБЛІЧНІ ЗОБРАЖЕННЯ", color = MaterialTheme.colorScheme.primary, fontSize = 14.sp)
                 internetMatches.forEachIndexed { index, item ->

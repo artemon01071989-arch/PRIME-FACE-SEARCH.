@@ -213,10 +213,34 @@ fun FaceSearchScreen() {
                 val seedPages = visualCandidates.mapNotNull { item ->
                     if (item.type == SearchResultType.PHOTO) item.snippet else item.url.takeIf { item.type == SearchResultType.PAGE }
                 }.filter { it?.startsWith("https://", true) == true }.filterNotNull().distinct().take(5)
+                val discoveredPageMedia = mutableListOf<SearchResultItem>()
                 if (indexReady) {
-                    status = "2/4 Наповнення індексу доступними публічними сторінками…"
+                    status = "2/4 Аналіз публічних сторінок та наповнення індексу медіафайлів…"
                     withContext(Dispatchers.IO) {
                         for (pageUrl in seedPages) {
+                            // Inspect each real source page for public image/video URLs.
+                            // This discovers media only; it does not compare face embeddings.
+                            runCatching { PublicPageInspector.inspect(pageUrl) }
+                                .onSuccess { page ->
+                                    discoveredPageMedia += page.media.map { media ->
+                                        when (media.type) {
+                                            PublicMediaType.IMAGE -> SearchResultItem(
+                                                url = media.url,
+                                                title = media.title.ifBlank { page.title.ifBlank { "Публічне фото" } },
+                                                source = "PUBLIC PAGE",
+                                                type = SearchResultType.PHOTO,
+                                                snippet = page.finalUrl
+                                            )
+                                            PublicMediaType.VIDEO -> SearchResultItem(
+                                                url = media.url,
+                                                title = media.title.ifBlank { page.title.ifBlank { "Публічне відео" } },
+                                                source = "PUBLIC PAGE VIDEO",
+                                                type = SearchResultType.VIDEO,
+                                                snippet = media.thumbnailUrl
+                                            )
+                                        }
+                                    }
+                                }
                             try {
                                 PublicFaceIndexClient.crawlPage(context.applicationContext, pageUrl)
                                 pagesQueued++
@@ -246,8 +270,10 @@ fun FaceSearchScreen() {
                         snippet = image.sourcePageUrl
                     )
                 }
-                val candidates = (visualCandidates.filter { it.type == SearchResultType.PHOTO } + indexedCandidates)
-                    .distinctBy { it.url.lowercase().trimEnd('/') }
+                val candidates = (
+                    visualCandidates.filter { it.type == SearchResultType.PHOTO || it.type == SearchResultType.VIDEO } +
+                        discoveredPageMedia + indexedCandidates
+                    ).distinctBy { it.url.lowercase().trimEnd('/') }
                 onlineCandidates = candidates
                 check(candidates.isNotEmpty()) {
                     "Індекс ще не містить доступних фото. Спробуйте інші результати або сторінки."
@@ -256,7 +282,9 @@ fun FaceSearchScreen() {
                 // Do not run face-embedding identity comparisons across arbitrary internet images.
                 onlineScanReport = null
                 onlineFaceMatches = emptyList()
-                status = "Пошук публічних зображень завершено: сторінок додано $pagesQueued, пропущено $pagesSkipped, кандидатних фото ${indexedCandidates.size}. " +
+                val discoveredPhotos = discoveredPageMedia.count { it.type == SearchResultType.PHOTO }
+                val discoveredVideos = discoveredPageMedia.count { it.type == SearchResultType.VIDEO }
+                status = "Пошук публічних медіафайлів завершено: сторінок додано $pagesQueued, пропущено $pagesSkipped, фото зі сторінок $discoveredPhotos, відео $discoveredVideos, фото з індексу ${indexedCandidates.size}. " +
                     (indexError?.let { "Помилка індексу: $it. " } ?: "") +
                     "Результати — візуальні кандидати Google Lens та доступного індексу; особу за ними не встановлено."
             } catch (e: Exception) {
@@ -610,25 +638,33 @@ fun FaceSearchScreen() {
                     val match = onlineFaceMatches.firstOrNull { it.result.url == item.url }
                     Row(
                         modifier = Modifier.fillMaxWidth().clickable {
-                            val target = item.snippet ?: item.url
+                            val target = if (item.type == SearchResultType.VIDEO) item.url else (item.snippet ?: item.url)
                             runCatching {
-                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(target)))
-                            }.onFailure { error = "Не вдалося відкрити джерело: ${it.message ?: "невідома помилка"}" }
+                                val intent = Intent(Intent.ACTION_VIEW, Uri.parse(target))
+                                if (item.type == SearchResultType.VIDEO) intent.setDataAndType(Uri.parse(target), "video/*")
+                                context.startActivity(intent)
+                            }.onFailure { error = "Не вдалося відкрити медіафайл або джерело: ${it.message ?: "невідома помилка"}" }
                         }.padding(vertical = 5.dp),
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         if (item.type == SearchResultType.PHOTO) {
                             AsyncImage(
-                                // Show the public candidate image returned by visual search.
                                 model = match?.displayImageUrl ?: item.url,
                                 contentDescription = item.title,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.size(88.dp).clip(RoundedCornerShape(7.dp))
+                            )
+                        } else if (item.type == SearchResultType.VIDEO && item.snippet?.startsWith("https://", true) == true) {
+                            AsyncImage(
+                                model = item.snippet,
+                                contentDescription = "Обкладинка відео: ${item.title}",
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier.size(88.dp).clip(RoundedCornerShape(7.dp))
                             )
                         } else {
                             Card(modifier = Modifier.size(88.dp), shape = RoundedCornerShape(7.dp)) {
                                 Column(modifier = Modifier.padding(8.dp), verticalArrangement = Arrangement.Center) {
-                                    Text("WEB", color = MaterialTheme.colorScheme.primary, fontSize = 12.sp)
+                                    Text(if (item.type == SearchResultType.VIDEO) "VIDEO" else "WEB", color = MaterialTheme.colorScheme.primary, fontSize = 12.sp)
                                 }
                             }
                         }
@@ -642,7 +678,11 @@ fun FaceSearchScreen() {
                                 )
                             } else {
                                 Text(
-                                    if (item.type == SearchResultType.PHOTO) "Знайдено Google Lens · візуальний кандидат, не підтвердження особи" else "Сторінка-джерело Google Lens",
+                                    when (item.type) {
+                                        SearchResultType.PHOTO -> "Публічне фото · візуальний кандидат, не підтвердження особи"
+                                        SearchResultType.VIDEO -> "Публічне відео · відкривається окремим програвачем"
+                                        else -> "Публічна сторінка-джерело"
+                                    },
                                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
                                     fontSize = 10.sp
                                 )

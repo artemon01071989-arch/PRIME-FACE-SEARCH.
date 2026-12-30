@@ -126,6 +126,7 @@ fun FaceSearchScreen() {
             queryUri = uri
             queryAnalysis = null
             hits = emptyList()
+            onlineResults = emptyList()
             comparisonReport = null
             working = true
             error = null
@@ -204,6 +205,7 @@ fun FaceSearchScreen() {
         queryUri = null
         queryAnalysis = null
         hits = emptyList()
+        onlineResults = emptyList()
         comparisonReport = null
         status = "Завантаження фото за посиланням…"
         scope.launch {

@@ -43,33 +43,40 @@ object SerpApiClient {
                 ?: throw IOException(json.optString("error").ifBlank { "SerpApi не повернув image_id." })
         }
 
+        val visualResults = searchLensType(imageId, apiKey, "visual_matches")
+        val exactResults = searchLensType(imageId, apiKey, "exact_matches")
+        return (visualResults + exactResults).distinctBy { it.url.lowercase().trimEnd('/') }
+
+    }
+
+    private fun searchLensType(imageId: String, apiKey: String, type: String): List<SearchResultItem> {
         val searchUrl = "https://serpapi.com/search.json".toHttpUrl().newBuilder()
             .addQueryParameter("engine", "google_lens")
             .addQueryParameter("image_id", imageId)
-            .addQueryParameter("type", "visual_matches")
+            .addQueryParameter("type", type)
             .addQueryParameter("hl", "uk")
             .addQueryParameter("country", "ua")
             .addQueryParameter("api_key", apiKey.trim())
             .build()
-        val searchRequest = Request.Builder().url(searchUrl).get().header("Accept", "application/json").build()
-        return http.newCall(searchRequest).execute().use { response ->
+        val request = Request.Builder().url(searchUrl).get().header("Accept", "application/json").build()
+        return http.newCall(request).execute().use { response ->
             val text = response.body?.string().orEmpty()
-            if (!response.isSuccessful) throw IOException("SerpApi Google Lens: HTTP ${response.code}. ${safeApiError(text)}")
-            parseLensResponse(text)
+            if (!response.isSuccessful) throw IOException("SerpApi Google Lens ($type): HTTP ${response.code}. ${safeApiError(text)}")
+            parseLensResponse(text, type)
         }
     }
 
-    internal fun parseLensResponse(rawJson: String): List<SearchResultItem> {
+    internal fun parseLensResponse(rawJson: String, requestedType: String = "visual_matches"): List<SearchResultItem> {
         val json = JSONObject(rawJson)
         val status = json.optJSONObject("search_metadata")?.optString("status").orEmpty()
         if (status.equals("Error", ignoreCase = true)) {
             throw IOException(json.optString("error").ifBlank { "Google Lens не зміг обробити зображення." })
         }
-        val matches = json.optJSONArray("visual_matches") ?: return emptyList()
+        val matches = json.optJSONArray(requestedType) ?: return emptyList()
         val results = ArrayList<SearchResultItem>(matches.length())
         for (i in 0 until matches.length()) {
             val match = matches.optJSONObject(i) ?: continue
-            val title = match.optString("title").trim().ifBlank { "Візуальний збіг ${i + 1}" }
+            val title = match.optString("title").trim().ifBlank { "Збіг ${i + 1}" }
             val link = match.optString("link").trim()
             val thumbnail = match.optString("thumbnail").trim()
             val source = match.optString("source").trim().ifBlank { "Google Lens" }
@@ -79,7 +86,7 @@ object SerpApiClient {
                 results += SearchResultItem(
                     url = safePreview,
                     title = title,
-                    source = "Google Lens · $source",
+                    source = "Google Lens · $source · $requestedType",
                     type = SearchResultType.PHOTO,
                     snippet = safeLink
                 )
@@ -87,13 +94,13 @@ object SerpApiClient {
                 results += SearchResultItem(
                     url = safeLink,
                     title = title,
-                    source = "Google Lens · $source",
+                    source = "Google Lens · $source · $requestedType",
                     type = SearchResultType.PAGE,
                     snippet = null
                 )
             }
         }
-        return results.distinctBy { it.url.lowercase().trimEnd('/') }.take(100)
+        return results.distinctBy { it.url.lowercase().trimEnd('/') }
     }
 
     private fun encodeUploadJpeg(original: Bitmap): ByteArray {

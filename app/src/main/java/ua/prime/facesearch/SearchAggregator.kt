@@ -40,6 +40,7 @@ object SearchAggregator {
         SearchSource("DuckDuckGo", "https://html.duckduckgo.com/html/?q={query}"),
         SearchSource("Bing", "https://www.bing.com/search?q={query}"),
         SearchSource("Bing Images", "https://www.bing.com/images/search?q={query}"),
+        SearchSource("DuckDuckGo Images", "https://duckduckgo.com/i.js?q={query}", parser = "DuckDuckGo Images"),
         SearchSource("Bing Videos", "https://www.bing.com/videos/search?q={query}")
     )
     private val socialDomains = listOf(
@@ -69,7 +70,7 @@ object SearchAggregator {
                     requestSlots.withPermit {
                     try {
                         val scopedQuery = source.siteDomain?.let { "site:$it $query" } ?: query
-                        val url = buildUrl(source, scopedQuery)
+                        val url = if (source.parser == "DuckDuckGo Images") DuckDuckGoImageSearch.buildUrl(scopedQuery) else buildUrl(source, scopedQuery)
                         val request = Request.Builder()
                             .url(url)
                             .header("User-Agent", "Mozilla/5.0 (Linux; Android 16) AppleWebKit/537.36 Chrome/131.0 Mobile Safari/537.36")
@@ -86,6 +87,7 @@ object SearchAggregator {
                                 "DuckDuckGo" -> parseDuckDuckGo(document)
                                 "Bing" -> parseBing(document)
                                 "Bing Images" -> parseBingImages(document)
+                                "DuckDuckGo Images" -> DuckDuckGoImageSearch.parse(html)
                                 "Bing Videos" -> parseBingVideos(document)
                                 else -> emptyList()
                             }

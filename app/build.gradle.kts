@@ -20,10 +20,12 @@ android {
         targetSdk = 35
         versionCode = 1
         versionName = "0.1.0"
+        buildConfigField("String", "SUPABASE_URL", "\"https://idyhxfslgqjeisltjimk.supabase.co\"")
+        buildConfigField("String", "SUPABASE_ANON_KEY", "\"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImlkeWh4ZnNsZ3FqZWlzbHRqaW1rIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTg2MzcyMjcsImV4cCI6MjExNDIxMzIyN30.sZOo7ZdmvEb4Ks3aJK4hap4MNphm4GFieFmJBH1U3ks\"")
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }
 
-    buildFeatures { compose = true }
+    buildFeatures { compose = true; buildConfig = true }
 
     buildTypes {
         release {

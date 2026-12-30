@@ -65,6 +65,7 @@ fun FaceSearchScreen() {
     var onlineCandidates by remember { mutableStateOf<List<SearchResultItem>>(emptyList()) }
     var onlineFaceMatches by remember { mutableStateOf<List<OnlineFaceMatch>>(emptyList()) }
     var onlineScanReport by remember { mutableStateOf<OnlineFaceScanReport?>(null) }
+    var pendingMediaDownload by remember { mutableStateOf<Pair<ByteArray, String>?>(null) }
     var queryBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var queryAnalysis by remember { mutableStateOf<LocalFaceAnalysis?>(null) }
     var comparisonUri by remember { mutableStateOf<Uri?>(null) }
@@ -118,6 +119,28 @@ fun FaceSearchScreen() {
         }
     }
 
+    val mediaSaveLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
+        val pending = pendingMediaDownload
+        if (uri != null && pending != null) {
+            scope.launch {
+                try {
+                    withContext(Dispatchers.IO) {
+                        context.contentResolver.openOutputStream(uri)?.use { output ->
+                            output.write(pending.first)
+                        } ?: throw IllegalStateException("Не вдалося відкрити файл для збереження.")
+                    }
+                    status = "Медіафайл збережено у вибране місце."
+                } catch (e: Exception) {
+                    error = e.message ?: "Не вдалося зберегти медіафайл."
+                } finally {
+                    pendingMediaDownload = null
+                }
+            }
+        } else {
+            pendingMediaDownload = null
+        }
+    }
+
     val queryPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             try { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) { }
@@ -163,12 +186,13 @@ fun FaceSearchScreen() {
             error = "Спочатку виберіть еталонне фото."
             return
         }
-        if (apiKey.isBlank()) {
-            error = "Введіть і збережіть приватний ключ SerpApi."
+        if (!modelsReady) {
+            error = "Модель RetinaFace ще не готова для виділення обличчя з еталонного фото."
             return
         }
-        if (!modelsReady) {
-            error = "Моделі RetinaFace / ArcFace ще не готові."
+        if (apiKey.isBlank()) {
+            error = "Для пошуку публічних фото через Google Lens потрібен ключ SerpApi. Додайте та збережіть його нижче."
+            status = "Інтернет-пошук не запущено: відсутній ключ SerpApi."
             return
         }
         if (working) return
@@ -180,25 +204,105 @@ fun FaceSearchScreen() {
         status = "1/3 Аналіз еталонного обличчя…"
         scope.launch {
             try {
-                val referenceFace = withContext(Dispatchers.IO) {
+                val (queryEmbeddings, primaryFace) = withContext(Dispatchers.IO) {
                     val referenceAnalysis = LocalFaceAnalyzer.analyze(context.applicationContext, referenceBitmap)
                     check(referenceAnalysis.faces.isNotEmpty()) {
-                        "RetinaFace не виявив обличчя на еталонному фото. Інтернет-пошук не запускався."
+                        "RetinaFace не виявив обличчя на еталонному фото. Пошук не запускався."
                     }
-                    // Use the largest detected face as the visual-search query crop;
-                    // retain all detected embeddings for local biometric comparison.
-                    val primaryFace = referenceAnalysis.faces.maxByOrNull { it.width * it.height }
+                    // Use the largest face for Lens discovery, but retain every reference
+                    // embedding for the independent on-device biometric comparison.
+                    val primary = referenceAnalysis.faces.maxByOrNull { it.width * it.height }
                         ?: error("Не вдалося вибрати основне обличчя.")
-                    primaryFace to referenceAnalysis.faces.map { it.embedding }
+                    referenceAnalysis.faces.map { it.embedding } to primary
                 }
-                val queryEmbeddings = referenceFace.second
-                val candidates = withContext(Dispatchers.IO) {
-                    SerpApiClient.searchByFace(referenceBitmap, referenceFace.first, apiKey)
+                val visualCandidates = if (apiKey.isBlank()) {
+                    emptyList()
+                } else {
+                    withContext(Dispatchers.IO) {
+                        SerpApiClient.searchByFace(referenceBitmap, primaryFace, apiKey)
+                    }
                 }
+                status = "2/4 Підключення до публічного індексу…"
+                var pagesQueued = 0
+                var pagesSkipped = 0
+                var indexError: String? = null
+                val indexReady = try {
+                    withContext(Dispatchers.IO) {
+                        PublicFaceIndexClient.initialize(context.applicationContext)
+                    }
+                    true
+                } catch (e: Exception) {
+                    indexError = e.message ?: "Публічний індекс тимчасово недоступний."
+                    false
+                }
+                val seedPages = visualCandidates.mapNotNull { item ->
+                    if (item.type == SearchResultType.PHOTO) item.snippet else item.url.takeIf { item.type == SearchResultType.PAGE }
+                }.filter { it?.startsWith("https://", true) == true }.filterNotNull().distinct().take(5)
+                val discoveredPageMedia = mutableListOf<SearchResultItem>()
+                status = "2/4 Аналіз публічних сторінок та отримання медіафайлів…"
+                withContext(Dispatchers.IO) {
+                    for (pageUrl in seedPages) {
+                        // Page media discovery works independently of the optional index backend.
+                        // It discovers public media URLs only; it does not compare face embeddings.
+                        runCatching { PublicPageInspector.inspect(pageUrl) }
+                            .onSuccess { page ->
+                                discoveredPageMedia += page.media.map { media ->
+                                    when (media.type) {
+                                        PublicMediaType.IMAGE -> SearchResultItem(
+                                            url = media.url,
+                                            title = media.title.ifBlank { page.title.ifBlank { "Публічне фото" } },
+                                            source = "PUBLIC PAGE",
+                                            type = SearchResultType.PHOTO,
+                                            snippet = page.finalUrl
+                                        )
+                                        PublicMediaType.VIDEO -> SearchResultItem(
+                                            url = media.url,
+                                            title = media.title.ifBlank { page.title.ifBlank { "Публічне відео" } },
+                                            source = "PUBLIC PAGE VIDEO",
+                                            type = SearchResultType.VIDEO,
+                                            snippet = media.thumbnailUrl
+                                        )
+                                    }
+                                }
+                            }
+                        if (indexReady) {
+                            try {
+                                PublicFaceIndexClient.crawlPage(context.applicationContext, pageUrl)
+                                pagesQueued++
+                            } catch (_: Exception) {
+                                pagesSkipped++
+                            }
+                        }
+                    }
+                }
+                if (!indexReady) pagesSkipped = seedPages.size
+                status = "3/4 Отримання публічних фотографій…"
+                val indexedImages = if (indexReady) try {
+                    withContext(Dispatchers.IO) {
+                        PublicFaceIndexClient.pendingImages(context.applicationContext, 100)
+                    }
+                } catch (e: Exception) {
+                    indexError = e.message ?: "Отримання фото з індексу не вдалося."
+                    emptyList()
+                } else emptyList()
+                val indexedCandidates = indexedImages.map { image ->
+                    SearchResultItem(
+                        url = image.imageUrl,
+                        title = "Фото з публічного індексу",
+                        source = "PRIME FACE INDEX",
+                        type = SearchResultType.PHOTO,
+                        snippet = image.sourcePageUrl
+                    )
+                }
+                val candidates = (
+                    visualCandidates.filter { it.type == SearchResultType.PHOTO || it.type == SearchResultType.VIDEO } +
+                        discoveredPageMedia + indexedCandidates
+                    ).distinctBy { it.url.lowercase().trimEnd('/') }
                 onlineCandidates = candidates
                 check(candidates.isNotEmpty()) {
-                    "Google Lens не повернув кандидатних результатів для цього фото."
+                    "Індекс ще не містить доступних фото. Спробуйте інші результати або сторінки."
                 }
+                status = "4/4 Біометричне порівняння облич на телефоні…"
                 val report = withContext(Dispatchers.IO) {
                     OnlineFaceMatcher.scan(
                         context = context.applicationContext,
@@ -209,7 +313,11 @@ fun FaceSearchScreen() {
                 }
                 onlineScanReport = report
                 onlineFaceMatches = report.matches
-                status = OnlineFaceMatcher.diagnosticMessage(report, threshold = 0.50)
+                val discoveredPhotos = discoveredPageMedia.count { it.type == SearchResultType.PHOTO }
+                val discoveredVideos = discoveredPageMedia.count { it.type == SearchResultType.VIDEO }
+                status = OnlineFaceMatcher.diagnosticMessage(report, threshold = 0.50) +
+                    " Сторінок додано: $pagesQueued, пропущено: $pagesSkipped; фото зі сторінок: $discoveredPhotos; відео: $discoveredVideos; фото з індексу: ${indexedCandidates.size}." +
+                    (indexError?.let { " Помилка індексу: $it" } ?: "")
             } catch (e: Exception) {
                 error = e.message ?: "Помилка біометричного інтернет-пошуку."
                 status = "Інтернет-пошук не завершився."
@@ -482,7 +590,7 @@ fun FaceSearchScreen() {
             Text("Потрібне пряме посилання на файл JPG, PNG або WebP. Посилання на сторінку сайту чи Google Photos не є прямим файлом.", color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f), fontSize = 10.sp)
 
             Spacer(Modifier.height(12.dp))
-            Text("2. ПОШУК ЦЬОГО ФОТО В ІНТЕРНЕТІ", color = MaterialTheme.colorScheme.primary, fontSize = 13.sp)
+            Text("2. БІОМЕТРИЧНИЙ ПОШУК ПУБЛІЧНИХ ФОТОГРАФІЙ", color = MaterialTheme.colorScheme.primary, fontSize = 13.sp)
             OutlinedTextField(
                 value = serpApiKey,
                 onValueChange = { serpApiKey = it },
@@ -513,19 +621,19 @@ fun FaceSearchScreen() {
                 ) { Text("ВИДАЛИТИ КЛЮЧ") }
             }
             Text(
-                "SerpApi / Google Lens знаходить лише кандидатні фото. Далі кожне фото завантажується, RetinaFace шукає обличчя, а ArcFace порівнює вектори на цьому телефоні. У галереї показуються тільки фото з косинусною схожістю від 0,50. Це алгоритмічний бал, не ймовірність особи. Еталонне фото передається SerpApi; сервіс може зберігати завантаження до 30 днів.",
+                "RetinaFace виділяє обличчя з еталонного фото; Google Lens знаходить кандидатні зображення, а RetinaFace + ArcFace порівнюють обличчя локально на телефоні. Еталонне фото передається SerpApi; сервіс може зберігати завантаження до 30 днів.",
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
                 fontSize = 10.sp
             )
             Button(
                 onClick = { runOnlineSearch() },
-                enabled = queryBitmap != null && serpApiKey.isNotBlank() && modelsReady && !working,
+                enabled = queryBitmap != null && modelsReady && !working,
                 modifier = Modifier.fillMaxWidth()
-            ) { Text(if (working) "ПЕРЕВІРКА ОБЛИЧ…" else "ШУКАТИ ОБЛИЧЧЯ В ІНТЕРНЕТІ") }
+            ) { Text(if (working) "ПОШУК І БІОМЕТРИЧНА ПЕРЕВІРКА…" else "ШУКАТИ ОБЛИЧЧЯ В ІНТЕРНЕТІ") }
             Spacer(Modifier.height(12.dp))
-            Text("3. БІОМЕТРИЧНА ПЕРЕВІРКА", color = MaterialTheme.colorScheme.primary, fontSize = 14.sp)
+            Text("3. БІОМЕТРИЧНА ПЕРЕВІРКА РЕЗУЛЬТАТІВ", color = MaterialTheme.colorScheme.primary, fontSize = 14.sp)
             Text(
-                "Окремий етап: RetinaFace знаходить обличчя в кожному доступному фото, ArcFace порівнює їх з еталоном і рахує косинусну схожість. Одяг і фон не враховуються.",
+                "Нижче відображаються кандидатні фото та результати локального порівняння облич RetinaFace + ArcFace. Відсоток — косинусна схожість, а не підтвердження особи.",
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f),
                 fontSize = 11.sp
             )
@@ -535,8 +643,8 @@ fun FaceSearchScreen() {
                         working -> status
                         queryBitmap == null -> "Очікує еталонне фото."
                         !modelsReady -> "Очікує готовності моделей RetinaFace / ArcFace."
-                        serpApiKey.isBlank() -> "Додайте ключ SerpApi та натисніть «ШУКАТИ ОБЛИЧЧЯ В ІНТЕРНЕТІ», щоб запустити перевірку."
-                        else -> "Готово до перевірки. Після пошуку тут з’являться кількість перевірених фото, виявлених облич і найвищий відсоток схожості."
+                        serpApiKey.isBlank() -> "Додайте ключ SerpApi, щоб отримати кандидатні зображення з Google Lens."
+                        else -> "Готово до пошуку. Після запуску тут з’являться публічні фото-кандидати та доступні сторінки-джерела."
                     },
                     color = MaterialTheme.colorScheme.onSurface,
                     fontSize = 11.sp
@@ -556,31 +664,38 @@ fun FaceSearchScreen() {
                 )
             }
             if (onlineCandidates.isNotEmpty()) {
-                Text("ЗНАЙДЕНІ РЕЗУЛЬТАТИ GOOGLE LENS: ${onlineCandidates.size}", color = MaterialTheme.colorScheme.primary, fontSize = 13.sp)
+                Text("ЗНАЙДЕНІ ПУБЛІЧНІ ЗОБРАЖЕННЯ: ${onlineCandidates.size}", color = MaterialTheme.colorScheme.primary, fontSize = 13.sp)
                 onlineCandidates.forEach { item ->
                     val match = onlineFaceMatches.firstOrNull { it.result.url == item.url }
                     Row(
                         modifier = Modifier.fillMaxWidth().clickable {
-                            val target = item.snippet ?: item.url
+                            val target = if (item.type == SearchResultType.VIDEO) item.url else (item.snippet ?: item.url)
                             runCatching {
-                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(target)))
-                            }.onFailure { error = "Не вдалося відкрити джерело: ${it.message ?: "невідома помилка"}" }
+                                val intent = Intent(Intent.ACTION_VIEW, Uri.parse(target))
+                                if (item.type == SearchResultType.VIDEO) intent.setDataAndType(Uri.parse(target), "video/*")
+                                context.startActivity(intent)
+                            }.onFailure { error = "Не вдалося відкрити медіафайл або джерело: ${it.message ?: "невідома помилка"}" }
                         }.padding(vertical = 5.dp),
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         if (item.type == SearchResultType.PHOTO) {
                             AsyncImage(
-                                // For confirmed biometric matches, show the original image URL
-                                // fetched from the source page when available, not the compressed Lens thumbnail.
                                 model = match?.displayImageUrl ?: item.url,
                                 contentDescription = item.title,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.size(88.dp).clip(RoundedCornerShape(7.dp))
+                            )
+                        } else if (item.type == SearchResultType.VIDEO && item.snippet?.startsWith("https://", true) == true) {
+                            AsyncImage(
+                                model = item.snippet,
+                                contentDescription = "Обкладинка відео: ${item.title}",
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier.size(88.dp).clip(RoundedCornerShape(7.dp))
                             )
                         } else {
                             Card(modifier = Modifier.size(88.dp), shape = RoundedCornerShape(7.dp)) {
                                 Column(modifier = Modifier.padding(8.dp), verticalArrangement = Arrangement.Center) {
-                                    Text("WEB", color = MaterialTheme.colorScheme.primary, fontSize = 12.sp)
+                                    Text(if (item.type == SearchResultType.VIDEO) "VIDEO" else "WEB", color = MaterialTheme.colorScheme.primary, fontSize = 12.sp)
                                 }
                             }
                         }
@@ -588,18 +703,54 @@ fun FaceSearchScreen() {
                             Text(item.title, color = MaterialTheme.colorScheme.onSurface, fontSize = 11.sp, maxLines = 3)
                             if (match != null) {
                                 Text(
-                                    "БІОМЕТРИЧНИЙ КАНДИДАТ · ${(match.similarity * 100).roundToInt()}% · обличчя #${match.matchedFaceIndex}",
+                                    "БІОМЕТРИЧНИЙ ЗБІГ: ${(match.similarity * 100).roundToInt()}% · облич: ${match.detectedFaceCount}",
                                     color = MaterialTheme.colorScheme.primary,
                                     fontSize = 10.sp
                                 )
                             } else {
                                 Text(
-                                    if (item.type == SearchResultType.PHOTO) "Знайдено Google Lens · біометричний збіг не підтверджено" else "Сторінка-джерело Google Lens",
+                                    when (item.type) {
+                                        SearchResultType.PHOTO -> "Фото-кандидат · збіг нижче 50% або не підтверджений"
+                                        SearchResultType.VIDEO -> "Публічне відео · відкривається окремим програвачем"
+                                        else -> "Публічна сторінка-джерело"
+                                    },
                                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
                                     fontSize = 10.sp
                                 )
                             }
                             Text(item.source, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f), fontSize = 9.sp, maxLines = 1)
+                            if (item.type == SearchResultType.PHOTO || item.type == SearchResultType.VIDEO) {
+                                Button(
+                                    onClick = {
+                                        if (working) return@Button
+                                        working = true
+                                        error = null
+                                        scope.launch {
+                                            try {
+                                                val downloaded = withContext(Dispatchers.IO) {
+                                                    PublicPageInspector.downloadPublicMedia(item.url)
+                                                }
+                                                pendingMediaDownload = downloaded
+                                                val extension = when (downloaded.second) {
+                                                    "image/jpeg" -> "jpg"
+                                                    "image/png" -> "png"
+                                                    "image/webp" -> "webp"
+                                                    "video/mp4" -> "mp4"
+                                                    "video/webm" -> "webm"
+                                                    else -> "bin"
+                                                }
+                                                mediaSaveLauncher.launch("PRIME-FACE-SEARCH-${System.currentTimeMillis()}.$extension")
+                                            } catch (e: Exception) {
+                                                error = e.message ?: "Не вдалося завантажити медіафайл."
+                                            } finally {
+                                                working = false
+                                            }
+                                        }
+                                    },
+                                    enabled = !working,
+                                    modifier = Modifier.padding(top = 4.dp)
+                                ) { Text("ЗБЕРЕГТИ ФАЙЛ", fontSize = 9.sp) }
+                            }
                         }
                     }
                 }

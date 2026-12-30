@@ -63,6 +63,9 @@ object FaceModelManager {
     fun retinaFaceFile(context: Context): File = File(modelDirectory(context), retinaFace.fileName)
     fun arcFaceFile(context: Context): File = File(modelDirectory(context), arcFace.fileName)
 
+    /** SHA-256 pinned for the ArcFace ONNX file and verified during installation. */
+    fun getArcFaceSha256(): String = arcFace.sha256
+
     private fun modelDirectory(context: Context) = File(context.filesDir, "face_models")
 
     private fun installOne(context: Context, destination: File, spec: ModelSpec) {

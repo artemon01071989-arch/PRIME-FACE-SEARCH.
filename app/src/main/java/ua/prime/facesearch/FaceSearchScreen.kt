@@ -621,7 +621,7 @@ fun FaceSearchScreen() {
                 ) { Text("ВИДАЛИТИ КЛЮЧ") }
             }
             Text(
-                "RetinaFace виділяє обличчя з еталонного фото, а SerpApi / Google Lens використовує його як зразок для зворотного візуального пошуку публічних зображень. Знайдені фото показуються як кандидати з посиланнями на джерела; біометричне підтвердження особи та відсоток біометричного збігу для інтернет-фото не обчислюються. Еталонне фото передається SerpApi; сервіс може зберігати завантаження до 30 днів.",
+                "RetinaFace виділяє обличчя з еталонного фото; Google Lens знаходить кандидатні зображення, а RetinaFace + ArcFace порівнюють обличчя локально на телефоні. Еталонне фото передається SerpApi; сервіс може зберігати завантаження до 30 днів.",
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
                 fontSize = 10.sp
             )
@@ -629,7 +629,7 @@ fun FaceSearchScreen() {
                 onClick = { runOnlineSearch() },
                 enabled = queryBitmap != null && modelsReady && !working,
                 modifier = Modifier.fillMaxWidth()
-            ) { Text(if (working) "ПОШУК ЗОБРАЖЕНЬ…" else "ШУКАТИ ПУБЛІЧНІ ЗОБРАЖЕННЯ") }
+            ) { Text(if (working) "ПОШУК І БІОМЕТРИЧНА ПЕРЕВІРКА…" else "ШУКАТИ ОБЛИЧЧЯ В ІНТЕРНЕТІ") }
             Spacer(Modifier.height(12.dp))
             Text("3. БІОМЕТРИЧНА ПЕРЕВІРКА РЕЗУЛЬТАТІВ", color = MaterialTheme.colorScheme.primary, fontSize = 14.sp)
             Text(
@@ -703,14 +703,14 @@ fun FaceSearchScreen() {
                             Text(item.title, color = MaterialTheme.colorScheme.onSurface, fontSize = 11.sp, maxLines = 3)
                             if (match != null) {
                                 Text(
-                                    "Візуальний кандидат · біометричний збіг не підтверджувався",
+                                    "БІОМЕТРИЧНИЙ ЗБІГ: ${(match.similarity * 100).roundToInt()}% · облич: ${match.detectedFaceCount}",
                                     color = MaterialTheme.colorScheme.primary,
                                     fontSize = 10.sp
                                 )
                             } else {
                                 Text(
                                     when (item.type) {
-                                        SearchResultType.PHOTO -> "Публічне фото · візуальний кандидат, не підтвердження особи"
+                                        SearchResultType.PHOTO -> "Фото-кандидат · збіг нижче 50% або не підтверджений"
                                         SearchResultType.VIDEO -> "Публічне відео · відкривається окремим програвачем"
                                         else -> "Публічна сторінка-джерело"
                                     },

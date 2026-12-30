@@ -40,6 +40,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import coil.compose.AsyncImage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -60,6 +61,8 @@ fun FaceSearchScreen() {
 
     var queryUri by remember { mutableStateOf<Uri?>(null) }
     var imageUrl by remember { mutableStateOf("") }
+    var serpApiKey by remember { mutableStateOf(SerpApiKeyStore.load(context).orEmpty()) }
+    var onlineResults by remember { mutableStateOf<List<SearchResultItem>>(emptyList()) }
     var queryBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var queryAnalysis by remember { mutableStateOf<LocalFaceAnalysis?>(null) }
     var comparisonUri by remember { mutableStateOf<Uri?>(null) }
@@ -145,6 +148,42 @@ fun FaceSearchScreen() {
                 } finally {
                     working = false
                 }
+            }
+        }
+    }
+
+    fun runOnlineSearch() {
+        val referenceBitmap = queryBitmap
+        val apiKey = serpApiKey.trim()
+        if (referenceBitmap == null) {
+            error = "Спочатку виберіть еталонне фото."
+            return
+        }
+        if (apiKey.isBlank()) {
+            error = "Введіть і збережіть приватний ключ SerpApi."
+            return
+        }
+        if (working) return
+        working = true
+        error = null
+        onlineResults = emptyList()
+        status = "Передавання фото до SerpApi та пошук Google Lens…"
+        scope.launch {
+            try {
+                val found = withContext(Dispatchers.IO) {
+                    SerpApiClient.searchByImage(referenceBitmap, apiKey)
+                }
+                onlineResults = found
+                status = if (found.isEmpty()) {
+                    "Google Lens не повернув візуальних збігів для цього фото."
+                } else {
+                    "Google Lens повернув ${found.size} візуальних результатів. Це не є підтвердженням особи."
+                }
+            } catch (e: Exception) {
+                error = e.message ?: "Помилка пошуку SerpApi."
+                status = "Інтернет-пошук не завершився."
+            } finally {
+                working = false
             }
         }
     }
@@ -410,7 +449,75 @@ fun FaceSearchScreen() {
             Text("Потрібне пряме посилання на файл JPG, PNG або WebP. Посилання на сторінку сайту чи Google Photos не є прямим файлом.", color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f), fontSize = 10.sp)
 
             Spacer(Modifier.height(12.dp))
-            Text("2. ЛОКАЛЬНА БАЗА ФОТО", color = MaterialTheme.colorScheme.primary, fontSize = 13.sp)
+            Text("2. ПОШУК ЦЬОГО ФОТО В ІНТЕРНЕТІ", color = MaterialTheme.colorScheme.primary, fontSize = 13.sp)
+            OutlinedTextField(
+                value = serpApiKey,
+                onValueChange = { serpApiKey = it },
+                label = { Text("Приватний ключ SerpApi") },
+                visualTransformation = PasswordVisualTransformation(),
+                singleLine = true,
+                enabled = !working,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                Button(
+                    onClick = {
+                        runCatching { SerpApiKeyStore.save(context, serpApiKey) }
+                            .onSuccess { status = "Ключ SerpApi збережено в зашифрованому сховищі Android." }
+                            .onFailure { error = it.message ?: "Не вдалося зберегти ключ." }
+                    },
+                    enabled = !working && serpApiKey.isNotBlank(),
+                    modifier = Modifier.weight(1f)
+                ) { Text("ЗБЕРЕГТИ КЛЮЧ") }
+                Button(
+                    onClick = {
+                        SerpApiKeyStore.clear(context)
+                        serpApiKey = ""
+                        status = "Збережений ключ SerpApi видалено з цього пристрою."
+                    },
+                    enabled = !working,
+                    modifier = Modifier.weight(1f)
+                ) { Text("ВИДАЛИТИ КЛЮЧ") }
+            }
+            Text(
+                "Після натискання пошуку фото буде передано SerpApi. За документацією сервісу, завантажені файли можуть зберігатися до 30 днів. Google Lens показує візуальні збіги, а не встановлює особу людини.",
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
+                fontSize = 10.sp
+            )
+            Button(
+                onClick = { runOnlineSearch() },
+                enabled = queryBitmap != null && serpApiKey.isNotBlank() && !working,
+                modifier = Modifier.fillMaxWidth()
+            ) { Text(if (working) "ПОШУК…" else "ШУКАТИ ЦЕ ФОТО В GOOGLE LENS") }
+            if (onlineResults.isNotEmpty()) {
+                Text("ВІЗУАЛЬНІ ЗБІГИ GOOGLE LENS: ${onlineResults.size}", color = MaterialTheme.colorScheme.primary, fontSize = 13.sp)
+                onlineResults.chunked(3).forEach { rowItems ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        rowItems.forEach { item ->
+                            Column(
+                                modifier = Modifier.weight(1f).clickable {
+                                    val target = item.snippet ?: item.url
+                                    runCatching {
+                                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(target)))
+                                    }.onFailure { error = "Не вдалося відкрити джерело: ${it.message ?: "невідома помилка"}" }
+                                }
+                            ) {
+                                AsyncImage(
+                                    model = item.url,
+                                    contentDescription = item.title,
+                                    modifier = Modifier.fillMaxWidth().height(104.dp).clip(RoundedCornerShape(7.dp))
+                                )
+                                Text(item.title, color = MaterialTheme.colorScheme.onSurface, fontSize = 10.sp, maxLines = 2)
+                                Text(item.source, color = MaterialTheme.colorScheme.primary, fontSize = 9.sp, maxLines = 1)
+                            }
+                        }
+                        repeat(3 - rowItems.size) { Spacer(Modifier.weight(1f)) }
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(12.dp))
+            Text("3. ЛОКАЛЬНА БАЗА ФОТО", color = MaterialTheme.colorScheme.primary, fontSize = 13.sp)
             Button(onClick = { libraryPicker.launch(arrayOf("image/*")) }, enabled = modelsReady && !working && !restoringLibrary, modifier = Modifier.fillMaxWidth()) {
                 Text(if (restoringLibrary) "ВІДНОВЛЕННЯ ІНДЕКСУ…" else if (working) "ОБРОБКА…" else "ДОДАТИ ФОТО ДЛЯ ПОШУКУ")
             }

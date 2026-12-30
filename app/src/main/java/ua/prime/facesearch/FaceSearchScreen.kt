@@ -211,29 +211,11 @@ fun FaceSearchScreen() {
                     indexError = e.message ?: "Публічний індекс тимчасово недоступний."
                     false
                 }
-                status = "2/4 Пошук у персональному біометричному індексі…"
-                val storedCandidates = if (indexReady) try {
-                    withContext(Dispatchers.IO) {
-                        referenceFace.second.flatMap { query ->
-                            PublicFaceIndexClient.search(context.applicationContext, query, 0.50, 30)
-                        }.distinctBy { it.id }
-                    }.map { image ->
-                        SearchResultItem(
-                            url = image.imageUrl,
-                            title = "Перевірене фото з персонального індексу",
-                            source = "PRIME FACE INDEX",
-                            type = SearchResultType.PHOTO,
-                            snippet = image.sourcePageUrl
-                        )
-                    }
-                } catch (e: Exception) {
-                    indexError = e.message ?: "Пошук в індексі тимчасово недоступний."
-                    emptyList()
-                } else emptyList()
                 val seedPages = visualCandidates.mapNotNull { item ->
                     if (item.type == SearchResultType.PHOTO) item.snippet else item.url.takeIf { item.type == SearchResultType.PAGE }
                 }.filter { it?.startsWith("https://", true) == true }.filterNotNull().distinct().take(5)
                 if (indexReady) {
+                    status = "2/4 Наповнення індексу доступними публічними сторінками…"
                     withContext(Dispatchers.IO) {
                         for (pageUrl in seedPages) {
                             try {
@@ -247,7 +229,7 @@ fun FaceSearchScreen() {
                 } else {
                     pagesSkipped = seedPages.size
                 }
-                status = "3/4 Отримання фотографій із публічного індексу…"
+                status = "3/4 Отримання публічних фотографій…"
                 val indexedImages = if (indexReady) try {
                     withContext(Dispatchers.IO) {
                         PublicFaceIndexClient.pendingImages(context.applicationContext, 100)
@@ -265,7 +247,7 @@ fun FaceSearchScreen() {
                         snippet = image.sourcePageUrl
                     )
                 }
-                val candidates = (visualCandidates.filter { it.type == SearchResultType.PHOTO } + indexedCandidates + storedCandidates)
+                val candidates = (visualCandidates.filter { it.type == SearchResultType.PHOTO } + indexedCandidates)
                     .distinctBy { it.url.lowercase().trimEnd('/') }
                 onlineCandidates = candidates
                 check(candidates.isNotEmpty()) {
@@ -282,33 +264,7 @@ fun FaceSearchScreen() {
                 }
                 onlineScanReport = report
                 onlineFaceMatches = report.matches
-                var vectorsStored = 0
-                if (indexReady) {
-                    val imageIds = indexedImages.associateBy { it.imageUrl.lowercase().trimEnd('/') }
-                    val matchesByUrl = report.matches.associateBy { it.result.url.lowercase().trimEnd('/') }
-                    withContext(Dispatchers.IO) {
-                        for (url in report.analyzedCandidateUrls) {
-                            val indexed = imageIds[url.lowercase().trimEnd('/')] ?: continue
-                            val match = matchesByUrl[url.lowercase().trimEnd('/')]
-                            try {
-                                if (match != null) {
-                                    PublicFaceIndexClient.storeEmbedding(
-                                        context.applicationContext,
-                                        indexed.id,
-                                        match.embedding,
-                                        match.faceQuality
-                                    )
-                                    vectorsStored++
-                                    PublicFaceIndexClient.markImageScanned(context.applicationContext, indexed.id, "scanned")
-                                } else {
-                                    val scanStatus = if (url in report.noFaceCandidateUrls) "no_face" else "scanned"
-                                    PublicFaceIndexClient.markImageScanned(context.applicationContext, indexed.id, scanStatus)
-                                }
-                            } catch (_: Exception) { }
-                        }
-                    }
-                }
-                status = "Публічний індекс: сторінок додано $pagesQueued, пропущено $pagesSkipped, кандидатних фото ${indexedCandidates.size}, нових персональних векторів $vectorsStored. " +
+                status = "Публічний індекс: сторінок додано $pagesQueued, пропущено $pagesSkipped, кандидатних фото ${indexedCandidates.size}. " +
                     (indexError?.let { "Помилка індексу: $it. " } ?: "") +
                     OnlineFaceMatcher.diagnosticMessage(report, threshold = 0.50)
             } catch (e: Exception) {

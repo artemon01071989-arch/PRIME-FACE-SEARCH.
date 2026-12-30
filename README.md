@@ -32,3 +32,14 @@ Target SDK 35; Android Gradle Plugin 8.7.3; Kotlin 2.0.21. Device validation tar
 - ArcFace model: InsightFace Model Zoo `buffalo_sc/w600k_mbf.onnx` (MobileFaceNet / WebFace600K), non-commercial research use only. See `INSIGHTFACE-MODEL-NOTICE.txt`. The model is distributed in the official `buffalo_sc.zip` release and verified by SHA-256 before packaging.
 - ONNX Runtime Android runtime: `com.microsoft.onnxruntime:onnxruntime-android:1.17.0`, MIT.
 - Upstream model hashes are pinned in `FaceModelManager.kt`; installation fails closed if SHA-256 does not match.
+
+
+## PRIME-FACE-INDEX (public image URL discovery)
+
+The online face-search flow can now seed a separate Supabase URL index from HTTPS source pages returned by the configured visual-search provider:
+- At most five source pages are submitted per search; the Edge Function enforces authentication, per-action rate limits, HTTPS-only URLs, redirect revalidation, response-size limits, and robots.txt checks.
+- The index stores public page URLs and image URLs only. It does **not** store face embeddings, reference photos, or biometric templates.
+- RetinaFace + ArcFace remain on-device. Candidate images are downloaded by the Android app and compared locally; the reported score is cosine similarity, not a probability or proof of identity.
+- This is a seed-driven, incomplete index of accessible public pages. It is not a crawler of the whole internet and cannot access private, login-only, blocked, or unindexed content.
+- The app uses a Supabase anonymous Auth session. Enable Authentication → Sign In / Providers → Anonymous Sign-Ins in the PRIME-FACE-INDEX project before testing the new integration. The app encrypts its access and refresh tokens with Android Keystore.
+- The Supabase project URL and publishable/anon key are client-safe configuration values. The service-role key remains server-side and is never bundled in the APK.

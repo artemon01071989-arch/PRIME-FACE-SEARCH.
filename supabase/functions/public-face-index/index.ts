@@ -100,7 +100,7 @@ async function robotsAllowed(page: URL): Promise<boolean> {
 async function quota(userId: string, action: string, limit: number) {
   const { data, error } = await admin.rpc("consume_face_index_quota", { p_user_id: userId, p_action: action, p_limit: limit });
   if (error) throw error;
-  if (data !== true) throw new Error("Daily quota reached for " + action);
+  if (data !== true) throw new Error("Per-minute quota reached for " + action);
 }
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });

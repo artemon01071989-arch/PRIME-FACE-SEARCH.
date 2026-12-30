@@ -79,8 +79,12 @@ object SerpApiClient {
             val title = match.optString("title").trim().ifBlank { "Збіг ${i + 1}" }
             val link = match.optString("link").trim()
             val thumbnail = match.optString("thumbnail").trim()
+            val original = match.optString("original").trim()
             val source = match.optString("source").trim().ifBlank { "Google Lens" }
-            val safePreview = thumbnail.takeIf { it.startsWith("https://", ignoreCase = true) }
+            // Prefer the full-resolution source image for face detection/embedding.
+            // Google Lens thumbnails are often heavily downscaled and can erase facial detail.
+            val safePreview = original.takeIf { it.startsWith("https://", ignoreCase = true) }
+                ?: thumbnail.takeIf { it.startsWith("https://", ignoreCase = true) }
             val safeLink = link.takeIf { it.startsWith("https://", ignoreCase = true) }
             if (safePreview != null) {
                 results += SearchResultItem(

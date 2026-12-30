@@ -12,7 +12,8 @@ data class IndexedFace(
     val width: Float,
     val height: Float,
     val confidence: Float,
-    val embedding: FloatArray
+    val embedding: FloatArray,
+    val modelSha256: String = FaceModelManager.getArcFaceSha256()
 )
 
 /**

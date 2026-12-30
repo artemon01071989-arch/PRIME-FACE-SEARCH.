@@ -45,6 +45,8 @@ fun PublicPhotoSearchSection() {
     var report by remember { mutableStateOf<PublicPhotoSearchReport?>(null) }
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    var faceChecks by remember { mutableStateOf<Map<String, PublicPhotoFaceCheck>>(emptyMap()) }
+    var checkingUrls by remember { mutableStateOf<Set<String>>(emptySet()) }
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text("ПУБЛІЧНІ ФОТОГРАФІЇ", color = MaterialTheme.colorScheme.primary,
@@ -106,6 +108,32 @@ fun PublicPhotoSearchSection() {
                                 overflow = TextOverflow.Ellipsis)
                             Text(candidate.source, color = MaterialTheme.colorScheme.primary, fontSize = 10.sp)
                             Text("Ліцензія: не перевірена", color = MaterialTheme.colorScheme.tertiary, fontSize = 10.sp)
+                            val faceCheck = faceChecks[candidate.imageUrl]
+                            Button(
+                                onClick = {
+                                    if (candidate.imageUrl !in checkingUrls) {
+                                        checkingUrls = checkingUrls + candidate.imageUrl
+                                        scope.launch {
+                                            val checked = withContext(Dispatchers.IO) {
+                                                PublicPhotoFaceChecker.check(context, candidate)
+                                            }
+                                            faceChecks = faceChecks + (candidate.imageUrl to checked)
+                                            checkingUrls = checkingUrls - candidate.imageUrl
+                                        }
+                                    }
+                                },
+                                enabled = candidate.imageUrl !in checkingUrls
+                            ) {
+                                Text(if (candidate.imageUrl in checkingUrls) "ПЕРЕВІРКА…" else "ПЕРЕВІРИТИ ОБЛИЧЧЯ", fontSize = 9.sp)
+                            }
+                            faceCheck?.let { check ->
+                                val label = when (check.status) {
+                                    PublicPhotoFaceStatus.FACE_DETECTED -> "Виявлено облич: ${check.faceCount}"
+                                    PublicPhotoFaceStatus.NO_FACE_DETECTED -> "Облич не виявлено"
+                                    PublicPhotoFaceStatus.UNAVAILABLE -> "Перевірка недоступна: ${check.message ?: "помилка"}"
+                                }
+                                Text(label, color = MaterialTheme.colorScheme.onSurface, fontSize = 10.sp)
+                            }
                             candidate.sourcePageUrl?.let { page ->
                                 Text("ВІДКРИТИ ДЖЕРЕЛО", color = MaterialTheme.colorScheme.primary,
                                     fontSize = 10.sp, modifier = Modifier.clickable {

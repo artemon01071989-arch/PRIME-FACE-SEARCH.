@@ -219,16 +219,22 @@ fun FaceSearchScreen() {
                     }
                 }
                 status = "3/4 Отримання фотографій із публічного індексу…"
-                val indexedCandidates = withContext(Dispatchers.IO) {
-                    PublicFaceIndexClient.pendingImages(context.applicationContext, 100)
-                }.map { image ->
-                    SearchResultItem(
-                        url = image.imageUrl,
-                        title = "Фото з публічного індексу",
-                        source = "PRIME FACE INDEX",
-                        type = SearchResultType.PHOTO,
-                        snippet = image.sourcePageUrl
-                    )
+                var indexError: String? = null
+                val indexedCandidates = try {
+                    withContext(Dispatchers.IO) {
+                        PublicFaceIndexClient.pendingImages(context.applicationContext, 100)
+                    }.map { image ->
+                        SearchResultItem(
+                            url = image.imageUrl,
+                            title = "Фото з публічного індексу",
+                            source = "PRIME FACE INDEX",
+                            type = SearchResultType.PHOTO,
+                            snippet = image.sourcePageUrl
+                        )
+                    }
+                } catch (e: Exception) {
+                    indexError = e.message ?: "Публічний індекс тимчасово недоступний."
+                    emptyList()
                 }
                 val candidates = (visualCandidates.filter { it.type == SearchResultType.PHOTO } + indexedCandidates)
                     .distinctBy { it.url.lowercase().trimEnd('/') }
@@ -248,6 +254,7 @@ fun FaceSearchScreen() {
                 onlineScanReport = report
                 onlineFaceMatches = report.matches
                 status = "Публічний індекс: сторінок додано $pagesQueued, пропущено $pagesSkipped, кандидатних фото ${indexedCandidates.size}. " +
+                    (indexError?.let { "Помилка індексу: $it. " } ?: "") +
                     OnlineFaceMatcher.diagnosticMessage(report, threshold = 0.50)
             } catch (e: Exception) {
                 error = e.message ?: "Помилка біометричного інтернет-пошуку."

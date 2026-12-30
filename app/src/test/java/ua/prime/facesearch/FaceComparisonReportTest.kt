@@ -12,7 +12,7 @@ class FaceComparisonReportTest {
         LocalFaceAnalysis(width, height, listOf(f))
 
     @Test
-    fun reportWithNoFacesShowsZeroSimilarity() {
+    fun reportWithNoFacesShowsZeroScore() {
         val report = FaceComparisonReportBuilder.build(null, null)
         assertEquals(0, report.similarityPercent)
         assertFalse(report.faceDetected1)
@@ -21,18 +21,18 @@ class FaceComparisonReportTest {
     }
 
     @Test
-    fun reportWithFacesShowsSimilarity() {
+    fun reportWithOneFaceComputesRawCosineScore() {
         val a1 = analysis(100, 100, face(30f, 30f, 0.9f))
         val a2 = analysis(100, 100, face(30f, 30f, 0.9f))
         val report = FaceComparisonReportBuilder.build(a1, a2)
         assertTrue(report.faceDetected1)
         assertTrue(report.faceDetected2)
         assertTrue(report.similarityPercent >= 99)
-        assertEquals("Висока", report.reliability)
+        assertTrue(report.explanation.contains("не підтвердження особи"))
     }
 
     @Test
-    fun reportWithLowQualityShowsWarning() {
+    fun lowQualityShowsWarning() {
         val a1 = analysis(100, 100, face(5f, 5f, 0.1f))
         val a2 = analysis(100, 100, face(30f, 30f, 0.9f))
         val report = FaceComparisonReportBuilder.build(a1, a2)
@@ -40,20 +40,22 @@ class FaceComparisonReportTest {
     }
 
     @Test
-    fun reportWithMultipleFacesWarns() {
+    fun multipleFacesFailClosedInsteadOfChoosingFirst() {
         val f = face(30f, 30f, 0.9f)
         val a1 = LocalFaceAnalysis(100, 100, listOf(f, f))
         val a2 = analysis(100, 100, f)
         val report = FaceComparisonReportBuilder.build(a1, a2)
+        assertEquals(0, report.similarityPercent)
         assertTrue(report.warnings.any { it.contains("кілька облич") })
+        assertTrue(report.explanation.contains("вибір першого обличчя вимкнено"))
     }
 
     @Test
-    fun explanationIsNotEmpty() {
+    fun explanationClarifiesScoreIsNotIdentityProbability() {
         val a1 = analysis(100, 100, face(30f, 30f, 0.9f))
         val a2 = analysis(100, 100, face(30f, 30f, 0.9f))
         val report = FaceComparisonReportBuilder.build(a1, a2)
-        assertTrue(report.explanation.isNotBlank())
-        assertTrue(report.explanation.contains("алгоритмічна"))
+        assertTrue(report.explanation.contains("не підтвердження особи"))
+        assertTrue(report.reliability.contains("не підтвердження особи"))
     }
 }

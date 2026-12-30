@@ -15,7 +15,8 @@ class SerpApiClientTest {
                   "title": "Example portrait",
                   "source": "Example site",
                   "link": "https://example.com/person",
-                  "thumbnail": "https://images.example.com/portrait.jpg"
+                  "thumbnail": "https://images.example.com/portrait-small.jpg",
+                  "original": "https://images.example.com/portrait-full.jpg"
                 }
               ]
             }
@@ -24,7 +25,7 @@ class SerpApiClientTest {
         val results = SerpApiClient.parseLensResponse(json)
 
         assertEquals(1, results.size)
-        assertEquals("https://images.example.com/portrait.jpg", results[0].url)
+        assertEquals("https://images.example.com/portrait-full.jpg", results[0].url)
         assertEquals("https://example.com/person", results[0].snippet)
         assertEquals(SearchResultType.PHOTO, results[0].type)
         assertTrue(results[0].title.contains("Example portrait"))
@@ -92,6 +93,29 @@ class SerpApiClientTest {
         val results = SerpApiClient.parseLensResponse(json)
 
         assertEquals(125, results.size)
+    }
+
+    @Test
+    fun fallsBackToThumbnailWhenOriginalIsNotHttps() {
+        val json = """
+            {
+              "search_metadata": {"status": "Success"},
+              "visual_matches": [
+                {
+                  "title": "Fallback portrait",
+                  "source": "Example site",
+                  "link": "https://example.com/person",
+                  "thumbnail": "https://images.example.com/portrait-small.jpg",
+                  "original": "http://images.example.com/portrait-full.jpg"
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val results = SerpApiClient.parseLensResponse(json)
+
+        assertEquals(1, results.size)
+        assertEquals("https://images.example.com/portrait-small.jpg", results[0].url)
     }
 
 }

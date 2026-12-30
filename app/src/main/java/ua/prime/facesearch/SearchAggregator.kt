@@ -168,12 +168,17 @@ object SearchAggregator {
                 .map { it.trim() }
                 .firstOrNull { it.isNotBlank() }
                 ?: return@mapNotNull null
+            val thumbnail = anchor.selectFirst("img")?.let { image ->
+                sequenceOf(image.attr("src"), image.attr("data-src"), image.attr("data-original"))
+                    .mapNotNull { raw -> normalizeResultUrl(raw) }
+                    .firstOrNull { it.startsWith("https://", ignoreCase = true) }
+            }
             SearchResultItem(
                 url = url,
                 title = title,
                 source = "Bing Videos",
                 type = SearchResultType.VIDEO,
-                snippet = anchor.selectFirst("img")?.attr("alt")
+                snippet = thumbnail
             )
         }.take(50)
 

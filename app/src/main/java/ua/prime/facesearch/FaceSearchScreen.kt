@@ -164,7 +164,12 @@ fun FaceSearchScreen() {
             return
         }
         if (!modelsReady) {
-            error = "Моделі RetinaFace / ArcFace ще не готові."
+            error = "Модель RetinaFace ще не готова для виділення обличчя з еталонного фото."
+            return
+        }
+        if (apiKey.isBlank()) {
+            error = "Для пошуку публічних фото через Google Lens потрібен ключ SerpApi. Додайте та збережіть його нижче."
+            status = "Інтернет-пошук не запущено: відсутній ключ SerpApi."
             return
         }
         if (working) return
@@ -557,7 +562,7 @@ fun FaceSearchScreen() {
                 ) { Text("ВИДАЛИТИ КЛЮЧ") }
             }
             Text(
-                "SerpApi / Google Lens знаходить лише кандидатні фото. Далі кожне фото завантажується, RetinaFace шукає обличчя, а ArcFace порівнює вектори на цьому телефоні. У галереї показуються тільки фото з косинусною схожістю від 0,50. Це алгоритмічний бал, не ймовірність особи. Еталонне фото передається SerpApi; сервіс може зберігати завантаження до 30 днів.",
+                "RetinaFace виділяє обличчя з еталонного фото, а SerpApi / Google Lens використовує його як зразок для зворотного візуального пошуку публічних зображень. Знайдені фото показуються як кандидати з посиланнями на джерела; біометричне підтвердження особи та відсоток біометричного збігу для інтернет-фото не обчислюються. Еталонне фото передається SerpApi; сервіс може зберігати завантаження до 30 днів.",
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
                 fontSize = 10.sp
             )
@@ -580,7 +585,7 @@ fun FaceSearchScreen() {
                         queryBitmap == null -> "Очікує еталонне фото."
                         !modelsReady -> "Очікує готовності моделей RetinaFace / ArcFace."
                         serpApiKey.isBlank() -> "Додайте ключ SerpApi, щоб отримати кандидатні зображення з Google Lens."
-                        else -> "Готово до перевірки. Після пошуку тут з’являться кількість перевірених фото, виявлених облич і найвищий відсоток схожості."
+                        else -> "Готово до пошуку. Після запуску тут з’являться публічні фото-кандидати та доступні сторінки-джерела."
                     },
                     color = MaterialTheme.colorScheme.onSurface,
                     fontSize = 11.sp
@@ -614,8 +619,7 @@ fun FaceSearchScreen() {
                     ) {
                         if (item.type == SearchResultType.PHOTO) {
                             AsyncImage(
-                                // For confirmed biometric matches, show the original image URL
-                                // fetched from the source page when available, not the compressed Lens thumbnail.
+                                // Show the public candidate image returned by visual search.
                                 model = match?.displayImageUrl ?: item.url,
                                 contentDescription = item.title,
                                 contentScale = ContentScale.Crop,
@@ -632,7 +636,7 @@ fun FaceSearchScreen() {
                             Text(item.title, color = MaterialTheme.colorScheme.onSurface, fontSize = 11.sp, maxLines = 3)
                             if (match != null) {
                                 Text(
-                                    "Візуальний кандидат · оцінка ArcFace не виконується для інтернет-результатів",
+                                    "Візуальний кандидат · біометричний збіг не підтверджувався",
                                     color = MaterialTheme.colorScheme.primary,
                                     fontSize = 10.sp
                                 )

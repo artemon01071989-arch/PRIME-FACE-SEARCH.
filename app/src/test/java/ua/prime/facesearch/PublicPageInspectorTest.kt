@@ -41,4 +41,38 @@ class PublicPageInspectorTest {
         assertFalse(PublicPageInspector.isGloballyRoutable(InetAddress.getByName("2002:0808:0808::1")))
         assertFalse(PublicPageInspector.isGloballyRoutable(InetAddress.getByName("64:ff9b::808:808")))
     }
+    @Test
+    fun discoversPublicImageAndVideoReferencesFromHtml() {
+        val html = """
+            <html>
+              <head>
+                <title>Public media page</title>
+                <meta property="og:image" content="/images/cover.jpg">
+                <meta property="og:video" content="https://cdn.example.org/video.mp4">
+              </head>
+              <body>
+                <img src="/images/one.png" alt="One" srcset="/images/two.webp 2x">
+                <video poster="/images/poster.jpg">
+                  <source src="https://cdn.example.org/clip.webm" type="video/webm">
+                </video>
+                <img src="http://insecure.example.org/no.jpg">
+                <img src="data:image/png;base64,AAAA">
+              </body>
+            </html>
+        """.trimIndent()
+        val document = org.jsoup.Jsoup.parse(html, "https://public.example.org/article")
+        val media = PublicPageInspector.extractPublicMedia(document)
+
+        val imageUrls = media.filter { it.type == PublicMediaType.IMAGE }.map { it.url }
+        val videoUrls = media.filter { it.type == PublicMediaType.VIDEO }.map { it.url }
+
+        assertTrue(imageUrls.contains("https://public.example.org/images/cover.jpg"))
+        assertTrue(imageUrls.contains("https://public.example.org/images/one.png"))
+        assertTrue(imageUrls.contains("https://public.example.org/images/two.webp"))
+        assertTrue(imageUrls.contains("https://public.example.org/images/poster.jpg"))
+        assertTrue(videoUrls.contains("https://cdn.example.org/video.mp4"))
+        assertTrue(videoUrls.contains("https://cdn.example.org/clip.webm"))
+        assertFalse(imageUrls.any { it.startsWith("http://") || it.startsWith("data:") })
+    }
+
 }

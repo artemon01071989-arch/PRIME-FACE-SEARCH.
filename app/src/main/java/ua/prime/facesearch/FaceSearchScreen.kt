@@ -185,6 +185,7 @@ fun FaceSearchScreen() {
         queryUri = null
         queryAnalysis = null
         hits = emptyList()
+        internetMatches = emptyList()
         comparisonReport = null
         status = "Завантаження фото за посиланням…"
         scope.launch {
@@ -558,7 +559,7 @@ fun FaceSearchScreen() {
             Spacer(Modifier.height(14.dp))
             Text("3. БІОМЕТРИЧНИЙ ПОШУК В ІНТЕРНЕТІ", color = MaterialTheme.colorScheme.primary, fontSize = 14.sp)
             Text(
-                "Еталонне фото передається SerpApi для Google Lens. Отримані фотографії завантажуються на телефон, а SCRFD + AdaFace порівнюють обличчя локально. API-ключ не зберігається після закриття екрана.",
+                "Еталонне фото передається SerpApi для Google Lens; знайдені зображення аналізуються SCRFD + AdaFace локально на телефоні. SerpApi вказує, що завантажені файли можуть зберігатися до 30 днів для налагодження; image_id діє 10 хвилин. Безкоштовний тариф: 250 пошуків на місяць; кожен успішний пошук Google Lens витрачає 1 пошук. Саме завантаження фото безкоштовне. API-ключ не зберігається після закриття екрана.",
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f),
                 fontSize = 10.sp
             )

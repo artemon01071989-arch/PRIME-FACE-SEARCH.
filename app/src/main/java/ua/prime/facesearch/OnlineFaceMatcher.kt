@@ -31,7 +31,9 @@ data class OnlineFaceScanReport(
     val belowThreshold: Int,
     val skippedPages: Int,
     val bestSimilarity: Double?,
-    val downloadFailureReasons: List<String> = emptyList()
+    val downloadFailureReasons: List<String> = emptyList(),
+    val analyzedCandidateUrls: List<String> = emptyList(),
+    val noFaceCandidateUrls: List<String> = emptyList()
 )
 
 /**
@@ -67,6 +69,8 @@ object OnlineFaceMatcher {
         var belowThreshold = 0
         var bestSimilarity: Double? = null
         val downloadFailureReasons = mutableListOf<String>()
+        val analyzedCandidateUrls = mutableListOf<String>()
+        val noFaceCandidateUrls = mutableListOf<String>()
 
         for (candidate in photos) {
             var bitmap: Bitmap? = null
@@ -92,7 +96,9 @@ object OnlineFaceMatcher {
                 downloadedSuccessfully = true
                 scanned++
                 val analysis = LocalFaceAnalyzer.analyze(context.applicationContext, bitmap)
+                analyzedCandidateUrls += candidate.url
                 if (analysis.faces.isEmpty()) {
+                    noFaceCandidateUrls += candidate.url
                     withoutFaces++
                     continue
                 }
@@ -146,7 +152,9 @@ object OnlineFaceMatcher {
             belowThreshold = belowThreshold,
             skippedPages = skippedPages,
             bestSimilarity = bestSimilarity,
-            downloadFailureReasons = downloadFailureReasons
+            downloadFailureReasons = downloadFailureReasons,
+            analyzedCandidateUrls = analyzedCandidateUrls,
+            noFaceCandidateUrls = noFaceCandidateUrls
         )
     }
 

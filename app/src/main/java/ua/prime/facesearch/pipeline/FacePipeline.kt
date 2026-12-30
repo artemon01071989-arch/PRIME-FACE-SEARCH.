@@ -169,7 +169,10 @@ private class RetinaFaceDetector(private val env: OrtEnvironment, model: File) :
     private val inputName = session.inputNames.first()
     private val inputSize = 640
     private val anchors = generateAnchors()
-    private val confidenceThreshold = 0.50f
+    // Match the upstream yakhyo RetinaFace ONNX inference default. A 0.50 detector cutoff
+    // was suppressing lower-confidence face proposals before ArcFace could compare them.
+    // ArcFace's independent biometric similarity cutoff remains 0.50 in OnlineFaceMatcher.
+    private val confidenceThreshold = 0.02f
     private val nmsThreshold = 0.40f
 
     override fun close() = modelSession.close()

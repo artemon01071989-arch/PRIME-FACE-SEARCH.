@@ -1,7 +1,9 @@
 package ua.prime.facesearch
 
 import kotlinx.coroutines.CancellationException
+import android.graphics.Bitmap
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -60,6 +62,39 @@ object SearchAggregator {
         val items: List<SearchResultItem>,
         val statuses: List<SourceStatusUpdate>
     )
+
+    /**
+     * Reverse-image search entry point. Google Lens discovers public visual candidates;
+     * face embeddings are intentionally compared later on-device by PublicImageSearch.
+     */
+    suspend fun searchByImage(reference: Bitmap, apiKey: String): Pair<List<SearchResultItem>, SourceStatusUpdate> =
+        withContext(Dispatchers.IO) {
+            try {
+                val candidates = GoogleLensSearch.search(reference, apiKey)
+                val items = candidates.map { candidate ->
+                    SearchResultItem(
+                        url = candidate.url,
+                        title = candidate.title,
+                        source = "Google Lens",
+                        type = SearchResultType.PHOTO,
+                        snippet = candidate.snippet
+                    )
+                }.distinctBy { it.url.lowercase() }
+                items to SourceStatusUpdate(
+                    sourceName = "Google Lens",
+                    status = if (items.isEmpty()) SourceStatus.UNAVAILABLE else SourceStatus.COMPLETED,
+                    resultCount = items.size,
+                    errorMessage = if (items.isEmpty()) "Google Lens не повернув візуальних збігів." else null
+                )
+            } catch (e: Exception) {
+                emptyList<SearchResultItem>() to SourceStatusUpdate(
+                    sourceName = "Google Lens",
+                    status = SourceStatus.ERROR,
+                    resultCount = 0,
+                    errorMessage = "${e.javaClass.simpleName}: ${e.message ?: "Помилка зворотного пошуку."}"
+                )
+            }
+        }
 
     suspend fun search(query: String): Pair<List<SearchResultItem>, List<SourceStatusUpdate>> {
         require(query.isNotBlank()) { "Введіть пошуковий запит." }

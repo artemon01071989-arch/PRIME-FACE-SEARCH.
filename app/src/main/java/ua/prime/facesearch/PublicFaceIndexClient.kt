@@ -95,6 +95,10 @@ object PublicFaceIndexClient {
             .apply()
     }
 
+    fun initialize(context: Context) {
+        accessToken(context.applicationContext)
+    }
+
     fun crawlPage(context: Context, pageUrl: String): JSONObject {
         return invoke(context, JSONObject().put("action", "crawl_page").put("url", pageUrl))
     }

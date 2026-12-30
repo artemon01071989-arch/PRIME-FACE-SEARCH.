@@ -115,6 +115,53 @@ object PublicFaceIndexClient {
         }
     }
 
+
+    fun storeEmbedding(
+        context: Context,
+        imageId: Long,
+        embedding: FloatArray,
+        faceQuality: Float,
+        modelVersion: String = "w600k_mbf.onnx"
+    ): JSONObject {
+        require(embedding.size == 512 && embedding.all { it.isFinite() }) {
+            "ArcFace embedding must contain 512 finite values."
+        }
+        val array = JSONArray()
+        embedding.forEach { array.put(it.toDouble()) }
+        return invoke(context, JSONObject()
+            .put("action", "store_embedding")
+            .put("image_id", imageId)
+            .put("embedding", array)
+            .put("face_quality", faceQuality.coerceIn(0f, 1f).toDouble())
+            .put("model_version", modelVersion))
+    }
+
+    fun search(
+        context: Context,
+        embedding: FloatArray,
+        threshold: Double = 0.50,
+        limit: Int = 30
+    ): List<PublicIndexedImage> {
+        require(embedding.size == 512 && embedding.all { it.isFinite() }) {
+            "ArcFace embedding must contain 512 finite values."
+        }
+        val array = JSONArray()
+        embedding.forEach { array.put(it.toDouble()) }
+        val response = invoke(context, JSONObject()
+            .put("action", "search")
+            .put("embedding", array)
+            .put("threshold", threshold.coerceIn(0.3, 0.95))
+            .put("limit", limit.coerceIn(1, 100)))
+        val matches = response.optJSONArray("matches") ?: JSONArray()
+        return (0 until matches.length()).mapNotNull { index ->
+            val item = matches.optJSONObject(index) ?: return@mapNotNull null
+            val imageUrl = item.optString("image_url")
+            val sourceUrl = item.optString("source_page_url")
+            if (!imageUrl.startsWith("https://", true) || !sourceUrl.startsWith("https://", true)) null
+            else PublicIndexedImage(item.optLong("image_id"), imageUrl, sourceUrl)
+        }
+    }
+
     private fun invoke(context: Context, body: JSONObject): JSONObject {
         val token = accessToken(context.applicationContext)
         val request = Request.Builder()

@@ -192,13 +192,51 @@ fun FaceSearchScreen() {
                     primaryFace to referenceAnalysis.faces.map { it.embedding }
                 }
                 val queryEmbeddings = referenceFace.second
-                val candidates = withContext(Dispatchers.IO) {
+                val visualCandidates = withContext(Dispatchers.IO) {
                     SerpApiClient.searchByFace(referenceBitmap, referenceFace.first, apiKey)
                 }
+                check(visualCandidates.isNotEmpty()) {
+                    "Пошуковий провайдер не повернув кандидатних результатів для цього фото."
+                }
+                status = "2/4 Наповнення індексу доступними публічними сторінками…"
+                var pagesQueued = 0
+                var pagesSkipped = 0
+                val seedPages = visualCandidates.mapNotNull { item ->
+                    when {
+                        item.type == SearchResultType.PAGE -> item.url
+                        item.type == SearchResultType.PHOTO -> item.snippet
+                        else -> null
+                    }
+                }.filter { it.startsWith("https://", true) }.distinct().take(5)
+                withContext(Dispatchers.IO) {
+                    for (pageUrl in seedPages) {
+                        try {
+                            PublicFaceIndexClient.crawlPage(context.applicationContext, pageUrl)
+                            pagesQueued++
+                        } catch (_: Exception) {
+                            pagesSkipped++
+                        }
+                    }
+                }
+                status = "3/4 Отримання фотографій із публічного індексу…"
+                val indexedCandidates = withContext(Dispatchers.IO) {
+                    PublicFaceIndexClient.pendingImages(context.applicationContext, 100)
+                }.map { image ->
+                    SearchResultItem(
+                        url = image.imageUrl,
+                        title = "Фото з публічного індексу",
+                        source = "PRIME FACE INDEX",
+                        type = SearchResultType.PHOTO,
+                        snippet = image.sourcePageUrl
+                    )
+                }
+                val candidates = (visualCandidates.filter { it.type == SearchResultType.PHOTO } + indexedCandidates)
+                    .distinctBy { it.url.lowercase().trimEnd('/') }
                 onlineCandidates = candidates
                 check(candidates.isNotEmpty()) {
-                    "Google Lens не повернув кандидатних результатів для цього фото."
+                    "Індекс ще не містить доступних фото. Спробуйте інші результати або сторінки."
                 }
+                status = "4/4 Локальна біометрична перевірка RetinaFace + ArcFace…"
                 val report = withContext(Dispatchers.IO) {
                     OnlineFaceMatcher.scan(
                         context = context.applicationContext,
@@ -209,7 +247,8 @@ fun FaceSearchScreen() {
                 }
                 onlineScanReport = report
                 onlineFaceMatches = report.matches
-                status = OnlineFaceMatcher.diagnosticMessage(report, threshold = 0.50)
+                status = "Публічний індекс: сторінок додано $pagesQueued, пропущено $pagesSkipped, кандидатних фото ${indexedCandidates.size}. " +
+                    OnlineFaceMatcher.diagnosticMessage(report, threshold = 0.50)
             } catch (e: Exception) {
                 error = e.message ?: "Помилка біометричного інтернет-пошуку."
                 status = "Інтернет-пошук не завершився."

@@ -192,11 +192,12 @@ fun FaceSearchScreen() {
                     primaryFace to referenceAnalysis.faces.map { it.embedding }
                 }
                 val queryEmbeddings = referenceFace.second
-                val visualCandidates = withContext(Dispatchers.IO) {
-                    SerpApiClient.searchByFace(referenceBitmap, referenceFace.first, apiKey)
-                }
-                check(visualCandidates.isNotEmpty()) {
-                    "Пошуковий провайдер не повернув кандидатних результатів для цього фото."
+                val visualCandidates = if (apiKey.isBlank()) {
+                    emptyList()
+                } else {
+                    withContext(Dispatchers.IO) {
+                        SerpApiClient.searchByFace(referenceBitmap, referenceFace.first, apiKey)
+                    }
                 }
                 status = "2/4 Підключення до публічного індексу…"
                 var pagesQueued = 0

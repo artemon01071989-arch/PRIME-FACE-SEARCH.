@@ -112,7 +112,9 @@ object SerpApiClient {
                 if (attempt >= 14) break
                 val nextWidth = (current.width * 0.85f).toInt().coerceAtLeast(1)
                 val nextHeight = (current.height * 0.85f).toInt().coerceAtLeast(1)
+                if (nextWidth == current.width && nextHeight == current.height) break
                 val resized = Bitmap.createScaledBitmap(current, nextWidth, nextHeight, true)
+                if (resized === current) break
                 if (owned != null && owned !== resized) owned.recycle()
                 owned = resized
                 current = resized

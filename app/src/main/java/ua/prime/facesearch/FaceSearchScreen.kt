@@ -65,6 +65,7 @@ fun FaceSearchScreen() {
     var onlineCandidates by remember { mutableStateOf<List<SearchResultItem>>(emptyList()) }
     var onlineFaceMatches by remember { mutableStateOf<List<OnlineFaceMatch>>(emptyList()) }
     var onlineScanReport by remember { mutableStateOf<OnlineFaceScanReport?>(null) }
+    var pendingMediaDownload by remember { mutableStateOf<Pair<ByteArray, String>?>(null) }
     var queryBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var queryAnalysis by remember { mutableStateOf<LocalFaceAnalysis?>(null) }
     var comparisonUri by remember { mutableStateOf<Uri?>(null) }
@@ -115,6 +116,28 @@ fun FaceSearchScreen() {
             error = "Не вдалося відновити зашифрований індекс: ${e.message ?: "невідома помилка"}"
         } finally {
             restoringLibrary = false
+        }
+    }
+
+    val mediaSaveLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
+        val pending = pendingMediaDownload
+        if (uri != null && pending != null) {
+            scope.launch {
+                try {
+                    withContext(Dispatchers.IO) {
+                        context.contentResolver.openOutputStream(uri)?.use { output ->
+                            output.write(pending.first)
+                        } ?: throw IllegalStateException("Не вдалося відкрити файл для збереження.")
+                    }
+                    status = "Медіафайл збережено у вибране місце."
+                } catch (e: Exception) {
+                    error = e.message ?: "Не вдалося зберегти медіафайл."
+                } finally {
+                    pendingMediaDownload = null
+                }
+            }
+        } else {
+            pendingMediaDownload = null
         }
     }
 
@@ -687,6 +710,36 @@ fun FaceSearchScreen() {
                                 )
                             }
                             Text(item.source, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f), fontSize = 9.sp, maxLines = 1)
+                            Button(
+                                onClick = {
+                                    if (working) return@Button
+                                    working = true
+                                    error = null
+                                    scope.launch {
+                                        try {
+                                            val downloaded = withContext(Dispatchers.IO) {
+                                                PublicPageInspector.downloadPublicMedia(item.url)
+                                            }
+                                            pendingMediaDownload = downloaded
+                                            val extension = when (downloaded.second) {
+                                                "image/jpeg" -> "jpg"
+                                                "image/png" -> "png"
+                                                "image/webp" -> "webp"
+                                                "video/mp4" -> "mp4"
+                                                "video/webm" -> "webm"
+                                                else -> "bin"
+                                            }
+                                            mediaSaveLauncher.launch("PRIME-FACE-SEARCH-${System.currentTimeMillis()}.$extension")
+                                        } catch (e: Exception) {
+                                            error = e.message ?: "Не вдалося завантажити медіафайл."
+                                        } finally {
+                                            working = false
+                                        }
+                                    }
+                                },
+                                enabled = !working,
+                                modifier = Modifier.padding(top = 4.dp)
+                            ) { Text("ЗБЕРЕГТИ ФАЙЛ", fontSize = 9.sp) }
                         }
                     }
                 }

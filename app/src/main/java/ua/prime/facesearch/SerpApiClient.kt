@@ -22,6 +22,27 @@ object SerpApiClient {
         .followRedirects(true)
         .build()
 
+    /**
+     * Send a face-focused crop to Google Lens so clothing/background do not dominate
+     * candidate discovery. Identity matching is still performed locally with ArcFace.
+     */
+    fun searchByFace(bitmap: Bitmap, face: LocalFaceMatch, apiKey: String): List<SearchResultItem> {
+        val margin = maxOf(face.width, face.height) * 0.40f
+        val side = (maxOf(face.width, face.height) + margin * 2f).toInt().coerceAtLeast(1)
+        val centerX = face.x + face.width / 2f
+        val centerY = face.y + face.height / 2f
+        val left = (centerX - side / 2f).toInt().coerceIn(0, bitmap.width - 1)
+        val top = (centerY - side / 2f).toInt().coerceIn(0, bitmap.height - 1)
+        val right = (left + side).coerceAtMost(bitmap.width)
+        val bottom = (top + side).coerceAtMost(bitmap.height)
+        val crop = Bitmap.createBitmap(bitmap, left, top, right - left, bottom - top)
+        return try {
+            searchByImage(crop, apiKey)
+        } finally {
+            if (crop !== bitmap) crop.recycle()
+        }
+    }
+
     fun searchByImage(bitmap: Bitmap, apiKey: String): List<SearchResultItem> {
         require(apiKey.isNotBlank()) { "Введіть приватний ключ SerpApi." }
         val bytes = encodeUploadJpeg(bitmap)

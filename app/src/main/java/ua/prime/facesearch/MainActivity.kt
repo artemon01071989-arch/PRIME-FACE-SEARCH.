@@ -731,6 +731,13 @@ private fun UnifiedResultsSection(
                                         .clickable { onOpen(item.url) }
                                         .padding(8.dp)
                                 ) {
+                                    item.snippet?.takeIf { it.startsWith("https://", ignoreCase = true) }?.let { thumbnail ->
+                                        AsyncImage(
+                                            model = thumbnail,
+                                            contentDescription = item.title,
+                                            modifier = Modifier.fillMaxWidth().height(112.dp).clip(RoundedCornerShape(5.dp))
+                                        )
+                                    }
                                     Text("▶ ВІДЕО", color = MaterialTheme.colorScheme.primary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                                     Text(item.title, color = MaterialTheme.colorScheme.onSurface, fontSize = 10.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
                                     Text(item.source, color = MaterialTheme.colorScheme.primary, fontSize = 9.sp)

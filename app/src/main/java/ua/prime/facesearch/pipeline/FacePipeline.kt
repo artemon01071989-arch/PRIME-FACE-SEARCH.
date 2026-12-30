@@ -53,10 +53,21 @@ class FacePipeline private constructor(
                 width = detection.x2 - detection.x1,
                 height = detection.y2 - detection.y1,
                 confidence = detection.confidence,
-                embedding = embedding
+                embedding = embedding,
+                modelSha256 = FaceModelManager.getArcFaceSha256()
             )
         }
         return LocalFaceAnalysis(source.width, source.height, faces)
+    }
+
+    /**
+     * Diagnostic only: compare RGB and BGR preprocessing for the same aligned face.
+     * Production inference remains RGB until the exact model contract is independently verified.
+     */
+    internal fun diagnoseColorSpace(source: Bitmap, landmarks: List<FacePoint>): Pair<FloatArray, FloatArray> {
+        require(source.width > 0 && source.height > 0) { "Порожнє зображення." }
+        return recognizer.embed(source, landmarks, bgr = false) to
+            recognizer.embed(source, landmarks, bgr = true)
     }
 
     companion object {
@@ -299,7 +310,7 @@ private class ArcFaceRecognizer(private val env: OrtEnvironment, model: File) : 
 
     override fun close() = modelSession.close()
 
-    fun embed(source: Bitmap, landmarks: List<FacePoint>): FloatArray {
+    fun embed(source: Bitmap, landmarks: List<FacePoint>, bgr: Boolean = false): FloatArray {
         val aligned = align(source, landmarks)
         try {
             val pixels = IntArray(112 * 112)
@@ -308,9 +319,14 @@ private class ArcFaceRecognizer(private val env: OrtEnvironment, model: File) : 
             val plane = 112 * 112
             for (i in pixels.indices) {
                 val color = pixels[i]
-                input[i] = (((color shr 16) and 0xff) - 127.5f) / 127.5f
-                input[plane + i] = (((color shr 8) and 0xff) - 127.5f) / 127.5f
-                input[2 * plane + i] = ((color and 0xff) - 127.5f) / 127.5f
+                val red = (color shr 16) and 0xff
+                val green = (color shr 8) and 0xff
+                val blue = color and 0xff
+                val first = if (bgr) blue else red
+                val third = if (bgr) red else blue
+                input[i] = (first - 127.5f) / 127.5f
+                input[plane + i] = (green - 127.5f) / 127.5f
+                input[2 * plane + i] = (third - 127.5f) / 127.5f
             }
             val direct = ByteBuffer.allocateDirect(input.size * 4).order(ByteOrder.nativeOrder())
             val buffer = direct.asFloatBuffer()

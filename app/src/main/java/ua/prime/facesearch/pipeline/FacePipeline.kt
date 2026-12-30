@@ -111,6 +111,24 @@ class FacePipeline private constructor(
     }
 }
 
+/**
+ * Detection-only RetinaFace entry point for classifying public image candidates.
+ * It deliberately does not instantiate ArcFace and never creates identity embeddings.
+ */
+object RetinaFacePresenceDetector {
+    @Volatile private var detector: RetinaFaceDetector? = null
+
+    @Synchronized
+    fun countFaces(context: android.content.Context, bitmap: Bitmap): Int {
+        val active = detector ?: run {
+            val model = FaceModelManager.retinaFaceFile(context.applicationContext)
+            check(model.isFile) { "Модель RetinaFace не встановлена." }
+            RetinaFaceDetector(OrtEnvironment.getEnvironment(), model).also { detector = it }
+        }
+        return active.detect(bitmap).size
+    }
+}
+ 
 private class OrtSessionBundle(
     val session: OrtSession,
     private val options: OrtSession.SessionOptions

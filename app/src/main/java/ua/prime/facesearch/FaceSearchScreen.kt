@@ -198,9 +198,10 @@ fun FaceSearchScreen() {
                 check(visualCandidates.isNotEmpty()) {
                     "Пошуковий провайдер не повернув кандидатних результатів для цього фото."
                 }
-                status = "2/4 Наповнення індексу доступними публічними сторінками…"
+                status = "2/4 Підключення до публічного індексу…"
                 var pagesQueued = 0
                 var pagesSkipped = 0
+                var indexError: String? = null
                 val seedPages = visualCandidates.mapNotNull { item ->
                     when {
                         item.type == SearchResultType.PAGE -> item.url
@@ -208,19 +209,31 @@ fun FaceSearchScreen() {
                         else -> null
                     }
                 }.filter { it.startsWith("https://", true) }.distinct().take(5)
-                withContext(Dispatchers.IO) {
-                    for (pageUrl in seedPages) {
-                        try {
-                            PublicFaceIndexClient.crawlPage(context.applicationContext, pageUrl)
-                            pagesQueued++
-                        } catch (_: Exception) {
-                            pagesSkipped++
+                val indexReady = try {
+                    withContext(Dispatchers.IO) {
+                        PublicFaceIndexClient.initialize(context.applicationContext)
+                    }
+                    true
+                } catch (e: Exception) {
+                    indexError = e.message ?: "Публічний індекс тимчасово недоступний."
+                    false
+                }
+                if (indexReady) {
+                    withContext(Dispatchers.IO) {
+                        for (pageUrl in seedPages) {
+                            try {
+                                PublicFaceIndexClient.crawlPage(context.applicationContext, pageUrl)
+                                pagesQueued++
+                            } catch (_: Exception) {
+                                pagesSkipped++
+                            }
                         }
                     }
+                } else {
+                    pagesSkipped = seedPages.size
                 }
                 status = "3/4 Отримання фотографій із публічного індексу…"
-                var indexError: String? = null
-                val indexedCandidates = try {
+                val indexedCandidates = if (indexReady) try {
                     withContext(Dispatchers.IO) {
                         PublicFaceIndexClient.pendingImages(context.applicationContext, 100)
                     }.map { image ->
@@ -235,7 +248,7 @@ fun FaceSearchScreen() {
                 } catch (e: Exception) {
                     indexError = e.message ?: "Публічний індекс тимчасово недоступний."
                     emptyList()
-                }
+                } else emptyList()
                 val candidates = (visualCandidates.filter { it.type == SearchResultType.PHOTO } + indexedCandidates)
                     .distinctBy { it.url.lowercase().trimEnd('/') }
                 onlineCandidates = candidates

@@ -159,7 +159,7 @@ object SearchAggregator {
                 type = SearchResultType.PHOTO,
                 snippet = pageUrl
             )
-        }.take(30)
+        }.take(100)
 
     internal fun parseBingVideos(document: org.jsoup.nodes.Document): List<SearchResultItem> =
         document.select("a.mc_vtvc, a.mc_vtvc__link, .mc_vtvc a").mapNotNull { anchor ->
@@ -175,7 +175,7 @@ object SearchAggregator {
                 type = SearchResultType.VIDEO,
                 snippet = anchor.selectFirst("img")?.attr("alt")
             )
-        }.take(20)
+        }.take(50)
 
     internal fun isFromDomain(url: String, domain: String): Boolean {
         val host = runCatching { java.net.URI(url).host?.lowercase() }.getOrNull() ?: return false

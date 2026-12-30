@@ -176,23 +176,20 @@ fun FaceSearchScreen() {
         status = "1/3 Аналіз еталонного обличчя…"
         scope.launch {
             try {
-                val referenceFace = withContext(Dispatchers.IO) {
+                val primaryFace = withContext(Dispatchers.IO) {
                     val referenceAnalysis = LocalFaceAnalyzer.analyze(context.applicationContext, referenceBitmap)
                     check(referenceAnalysis.faces.isNotEmpty()) {
-                        "RetinaFace не виявив обличчя на еталонному фото. Інтернет-пошук не запускався."
+                        "RetinaFace не виявив обличчя на еталонному фото. Пошук не запускався."
                     }
-                    // Use the largest detected face as the visual-search query crop;
-                    // retain all detected embeddings for local biometric comparison.
-                    val primaryFace = referenceAnalysis.faces.maxByOrNull { it.width * it.height }
+                    // Crop the detected face for visual/reverse-image candidate discovery.
+                    referenceAnalysis.faces.maxByOrNull { it.width * it.height }
                         ?: error("Не вдалося вибрати основне обличчя.")
-                    primaryFace to referenceAnalysis.faces.map { it.embedding }
                 }
-                val queryEmbeddings = referenceFace.second
                 val visualCandidates = if (apiKey.isBlank()) {
                     emptyList()
                 } else {
                     withContext(Dispatchers.IO) {
-                        SerpApiClient.searchByFace(referenceBitmap, referenceFace.first, apiKey)
+                        SerpApiClient.searchByFace(referenceBitmap, primaryFace, apiKey)
                     }
                 }
                 status = "2/4 Підключення до публічного індексу…"
@@ -250,20 +247,13 @@ fun FaceSearchScreen() {
                 check(candidates.isNotEmpty()) {
                     "Індекс ще не містить доступних фото. Спробуйте інші результати або сторінки."
                 }
-                status = "4/4 Локальна біометрична перевірка RetinaFace + ArcFace…"
-                val report = withContext(Dispatchers.IO) {
-                    OnlineFaceMatcher.scan(
-                        context = context.applicationContext,
-                        candidates = candidates,
-                        queryEmbeddings = queryEmbeddings,
-                        threshold = 0.50
-                    )
-                }
-                onlineScanReport = report
-                onlineFaceMatches = report.matches
-                status = "Публічний індекс: сторінок додано $pagesQueued, пропущено $pagesSkipped, кандидатних фото ${indexedCandidates.size}. " +
+                // Public web candidates are displayed as visual-search results only.
+                // Do not run face-embedding identity comparisons across arbitrary internet images.
+                onlineScanReport = null
+                onlineFaceMatches = emptyList()
+                status = "Пошук публічних зображень завершено: сторінок додано $pagesQueued, пропущено $pagesSkipped, кандидатних фото ${indexedCandidates.size}. " +
                     (indexError?.let { "Помилка індексу: $it. " } ?: "") +
-                    OnlineFaceMatcher.diagnosticMessage(report, threshold = 0.50)
+                    "Результати — візуальні кандидати Google Lens та доступного індексу; особу за ними не встановлено."
             } catch (e: Exception) {
                 error = e.message ?: "Помилка біометричного інтернет-пошуку."
                 status = "Інтернет-пошук не завершився."
@@ -536,7 +526,7 @@ fun FaceSearchScreen() {
             Text("Потрібне пряме посилання на файл JPG, PNG або WebP. Посилання на сторінку сайту чи Google Photos не є прямим файлом.", color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f), fontSize = 10.sp)
 
             Spacer(Modifier.height(12.dp))
-            Text("2. ПОШУК ЦЬОГО ФОТО В ІНТЕРНЕТІ", color = MaterialTheme.colorScheme.primary, fontSize = 13.sp)
+            Text("2. ПОШУК ВІЗУАЛЬНО СХОЖИХ ПУБЛІЧНИХ ЗОБРАЖЕНЬ", color = MaterialTheme.colorScheme.primary, fontSize = 13.sp)
             OutlinedTextField(
                 value = serpApiKey,
                 onValueChange = { serpApiKey = it },
@@ -575,11 +565,11 @@ fun FaceSearchScreen() {
                 onClick = { runOnlineSearch() },
                 enabled = queryBitmap != null && modelsReady && !working,
                 modifier = Modifier.fillMaxWidth()
-            ) { Text(if (working) "ПЕРЕВІРКА ОБЛИЧ…" else "ШУКАТИ ОБЛИЧЧЯ В ІНТЕРНЕТІ") }
+            ) { Text(if (working) "ПОШУК ЗОБРАЖЕНЬ…" else "ШУКАТИ ПУБЛІЧНІ ЗОБРАЖЕННЯ") }
             Spacer(Modifier.height(12.dp))
-            Text("3. БІОМЕТРИЧНА ПЕРЕВІРКА", color = MaterialTheme.colorScheme.primary, fontSize = 14.sp)
+            Text("3. РЕЗУЛЬТАТИ ПОШУКУ", color = MaterialTheme.colorScheme.primary, fontSize = 14.sp)
             Text(
-                "Окремий етап: RetinaFace знаходить обличчя в кожному доступному фото, ArcFace порівнює їх з еталоном і рахує косинусну схожість. Одяг і фон не враховуються.",
+                "Нижче показані знайдені публічні зображення та сторінки-джерела. Цей інтернет-пошук не підтверджує особу людини.",
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f),
                 fontSize = 11.sp
             )
@@ -589,7 +579,7 @@ fun FaceSearchScreen() {
                         working -> status
                         queryBitmap == null -> "Очікує еталонне фото."
                         !modelsReady -> "Очікує готовності моделей RetinaFace / ArcFace."
-                        serpApiKey.isBlank() -> "Додайте ключ SerpApi та натисніть «ШУКАТИ ОБЛИЧЧЯ В ІНТЕРНЕТІ», щоб запустити перевірку."
+                        serpApiKey.isBlank() -> "Додайте ключ SerpApi, щоб отримати кандидатні зображення з Google Lens."
                         else -> "Готово до перевірки. Після пошуку тут з’являться кількість перевірених фото, виявлених облич і найвищий відсоток схожості."
                     },
                     color = MaterialTheme.colorScheme.onSurface,
@@ -610,7 +600,7 @@ fun FaceSearchScreen() {
                 )
             }
             if (onlineCandidates.isNotEmpty()) {
-                Text("ЗНАЙДЕНІ РЕЗУЛЬТАТИ GOOGLE LENS: ${onlineCandidates.size}", color = MaterialTheme.colorScheme.primary, fontSize = 13.sp)
+                Text("ЗНАЙДЕНІ ПУБЛІЧНІ ЗОБРАЖЕННЯ: ${onlineCandidates.size}", color = MaterialTheme.colorScheme.primary, fontSize = 13.sp)
                 onlineCandidates.forEach { item ->
                     val match = onlineFaceMatches.firstOrNull { it.result.url == item.url }
                     Row(
@@ -642,13 +632,13 @@ fun FaceSearchScreen() {
                             Text(item.title, color = MaterialTheme.colorScheme.onSurface, fontSize = 11.sp, maxLines = 3)
                             if (match != null) {
                                 Text(
-                                    "БІОМЕТРИЧНИЙ КАНДИДАТ · ${(match.similarity * 100).roundToInt()}% · обличчя #${match.matchedFaceIndex}",
+                                    "Візуальний кандидат · оцінка ArcFace не виконується для інтернет-результатів",
                                     color = MaterialTheme.colorScheme.primary,
                                     fontSize = 10.sp
                                 )
                             } else {
                                 Text(
-                                    if (item.type == SearchResultType.PHOTO) "Знайдено Google Lens · біометричний збіг не підтверджено" else "Сторінка-джерело Google Lens",
+                                    if (item.type == SearchResultType.PHOTO) "Знайдено Google Lens · візуальний кандидат, не підтвердження особи" else "Сторінка-джерело Google Lens",
                                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
                                     fontSize = 10.sp
                                 )

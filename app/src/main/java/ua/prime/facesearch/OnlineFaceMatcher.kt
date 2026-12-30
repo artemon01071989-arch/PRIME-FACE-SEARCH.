@@ -19,10 +19,14 @@ data class OnlineFaceMatch(
 
 data class OnlineFaceScanReport(
     val matches: List<OnlineFaceMatch>,
+    val candidatesReceived: Int,
+    val photoCandidates: Int,
     val candidatesScanned: Int,
     val candidatesWithFaces: Int,
     val candidatesWithoutFaces: Int,
     val downloadFailures: Int,
+    val analysisFailures: Int,
+    val belowThreshold: Int,
     val skippedPages: Int,
     val bestSimilarity: Double?
 )
@@ -55,11 +59,14 @@ object OnlineFaceMatcher {
         var scanned = 0
         var withFaces = 0
         var withoutFaces = 0
-        var failures = 0
+        var downloadFailures = 0
+        var analysisFailures = 0
+        var belowThreshold = 0
         var bestSimilarity: Double? = null
 
         for (candidate in photos) {
             var bitmap: Bitmap? = null
+            var downloadedSuccessfully = false
             try {
                 // Google Lens thumbnails are often heavily compressed. Prefer the
                 // original image advertised by the public source page, then fall back
@@ -78,6 +85,7 @@ object OnlineFaceMatcher {
                     bitmap = downloadCandidateBitmap(candidate.url)
                     candidate.url
                 }
+                downloadedSuccessfully = true
                 scanned++
                 val analysis = LocalFaceAnalyzer.analyze(context.applicationContext, bitmap)
                 if (analysis.faces.isEmpty()) {
@@ -85,7 +93,11 @@ object OnlineFaceMatcher {
                     continue
                 }
                 withFaces++
-                val best = bestMatch(queryEmbeddings, analysis.faces.map { it.embedding }) ?: continue
+                val best = bestMatch(queryEmbeddings, analysis.faces.map { it.embedding })
+                if (best == null) {
+                    analysisFailures++
+                    continue
+                }
                 if (bestSimilarity == null || best.similarity > bestSimilarity!!) bestSimilarity = best.similarity
                 if (best.similarity >= threshold) {
                     matches += OnlineFaceMatch(
@@ -95,11 +107,13 @@ object OnlineFaceMatcher {
                         detectedFaceCount = analysis.faces.size,
                         displayImageUrl = actualImageUrl
                     )
+                } else {
+                    belowThreshold++
                 }
             } catch (_: OutOfMemoryError) {
-                failures++
+                if (downloadedSuccessfully) analysisFailures++ else downloadFailures++
             } catch (_: Exception) {
-                failures++
+                if (downloadedSuccessfully) analysisFailures++ else downloadFailures++
             } finally {
                 bitmap?.recycle()
             }
@@ -107,10 +121,14 @@ object OnlineFaceMatcher {
 
         return OnlineFaceScanReport(
             matches = matches.sortedByDescending { it.similarity },
+            candidatesReceived = candidates.size,
+            photoCandidates = photos.size,
             candidatesScanned = scanned,
             candidatesWithFaces = withFaces,
             candidatesWithoutFaces = withoutFaces,
-            downloadFailures = failures,
+            downloadFailures = downloadFailures,
+            analysisFailures = analysisFailures,
+            belowThreshold = belowThreshold,
             skippedPages = skippedPages,
             bestSimilarity = bestSimilarity
         )

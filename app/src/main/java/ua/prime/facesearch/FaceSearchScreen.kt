@@ -62,6 +62,7 @@ fun FaceSearchScreen() {
     var queryUri by remember { mutableStateOf<Uri?>(null) }
     var imageUrl by remember { mutableStateOf("") }
     var serpApiKey by remember { mutableStateOf(SerpApiKeyStore.load(context).orEmpty()) }
+    var onlineCandidates by remember { mutableStateOf<List<SearchResultItem>>(emptyList()) }
     var onlineFaceMatches by remember { mutableStateOf<List<OnlineFaceMatch>>(emptyList()) }
     var onlineScanReport by remember { mutableStateOf<OnlineFaceScanReport?>(null) }
     var queryBitmap by remember { mutableStateOf<Bitmap?>(null) }
@@ -173,24 +174,31 @@ fun FaceSearchScreen() {
         if (working) return
         working = true
         error = null
+        onlineCandidates = emptyList()
         onlineFaceMatches = emptyList()
         onlineScanReport = null
         status = "1/3 Аналіз еталонного обличчя…"
         scope.launch {
             try {
-                val report = withContext(Dispatchers.IO) {
+                val queryEmbeddings = withContext(Dispatchers.IO) {
                     val referenceAnalysis = LocalFaceAnalyzer.analyze(context.applicationContext, referenceBitmap)
                     check(referenceAnalysis.faces.isNotEmpty()) {
                         "RetinaFace не виявив обличчя на еталонному фото. Інтернет-пошук не запускався."
                     }
-                    val candidates = SerpApiClient.searchByImage(referenceBitmap, apiKey)
-                    check(candidates.isNotEmpty()) {
-                        "Пошуковий індекс не повернув кандидатних зображень. Біометрична перевірка не проводилася."
-                    }
+                    referenceAnalysis.faces.map { it.embedding }
+                }
+                val candidates = withContext(Dispatchers.IO) {
+                    SerpApiClient.searchByImage(referenceBitmap, apiKey)
+                }
+                onlineCandidates = candidates
+                check(candidates.isNotEmpty()) {
+                    "Google Lens не повернув кандидатних результатів для цього фото."
+                }
+                val report = withContext(Dispatchers.IO) {
                     OnlineFaceMatcher.scan(
                         context = context.applicationContext,
                         candidates = candidates,
-                        queryEmbeddings = referenceAnalysis.faces.map { it.embedding },
+                        queryEmbeddings = queryEmbeddings,
                         threshold = 0.50
                     )
                 }
@@ -520,36 +528,49 @@ fun FaceSearchScreen() {
                     fontSize = 10.sp
                 )
             }
-            if (onlineFaceMatches.isNotEmpty()) {
-                Text("КАНДИДАТИ ЗІ ЗБІГОМ ОБЛИЧЧЯ: ${onlineFaceMatches.size}", color = MaterialTheme.colorScheme.primary, fontSize = 13.sp)
-                onlineFaceMatches.chunked(3).forEach { rowItems ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                        rowItems.forEach { match ->
-                            val item = match.result
-                            Column(
-                                modifier = Modifier.weight(1f).clickable {
-                                    val target = item.snippet ?: item.url
-                                    runCatching {
-                                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(target)))
-                                    }.onFailure { error = "Не вдалося відкрити джерело: ${it.message ?: "невідома помилка"}" }
+            if (onlineCandidates.isNotEmpty()) {
+                Text("ЗНАЙДЕНІ РЕЗУЛЬТАТИ GOOGLE LENS: ${onlineCandidates.size}", color = MaterialTheme.colorScheme.primary, fontSize = 13.sp)
+                onlineCandidates.forEach { item ->
+                    val match = onlineFaceMatches.firstOrNull { it.result.url == item.url }
+                    Row(
+                        modifier = Modifier.fillMaxWidth().clickable {
+                            val target = item.snippet ?: item.url
+                            runCatching {
+                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(target)))
+                            }.onFailure { error = "Не вдалося відкрити джерело: ${it.message ?: "невідома помилка"}" }
+                        }.padding(vertical = 5.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        if (item.type == SearchResultType.PHOTO) {
+                            AsyncImage(
+                                model = item.url,
+                                contentDescription = item.title,
+                                modifier = Modifier.size(88.dp).clip(RoundedCornerShape(7.dp))
+                            )
+                        } else {
+                            Card(modifier = Modifier.size(88.dp), shape = RoundedCornerShape(7.dp)) {
+                                Column(modifier = Modifier.padding(8.dp), verticalArrangement = Arrangement.Center) {
+                                    Text("WEB", color = MaterialTheme.colorScheme.primary, fontSize = 12.sp)
                                 }
-                            ) {
-                                AsyncImage(
-                                    model = item.url,
-                                    contentDescription = item.title,
-                                    modifier = Modifier.fillMaxWidth().height(104.dp).clip(RoundedCornerShape(7.dp))
-                                )
-                                Text(item.title, color = MaterialTheme.colorScheme.onSurface, fontSize = 10.sp, maxLines = 2)
-                                Text(
-                                    "Обличчя #${match.matchedFaceIndex} · косинус ${(match.similarity * 100).roundToInt()}%",
-                                    color = MaterialTheme.colorScheme.primary,
-                                    fontSize = 9.sp,
-                                    maxLines = 2
-                                )
-                                Text(item.source, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f), fontSize = 9.sp, maxLines = 1)
                             }
                         }
-                        repeat(3 - rowItems.size) { Spacer(Modifier.weight(1f)) }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(item.title, color = MaterialTheme.colorScheme.onSurface, fontSize = 11.sp, maxLines = 3)
+                            if (match != null) {
+                                Text(
+                                    "БІОМЕТРИЧНИЙ КАНДИДАТ · ${(match.similarity * 100).roundToInt()}% · обличчя #${match.matchedFaceIndex}",
+                                    color = MaterialTheme.colorScheme.primary,
+                                    fontSize = 10.sp
+                                )
+                            } else {
+                                Text(
+                                    if (item.type == SearchResultType.PHOTO) "Знайдено Google Lens · біометричний збіг не підтверджено" else "Сторінка-джерело Google Lens",
+                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
+                                    fontSize = 10.sp
+                                )
+                            }
+                            Text(item.source, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f), fontSize = 9.sp, maxLines = 1)
+                        }
                     }
                 }
             }

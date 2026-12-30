@@ -6,8 +6,8 @@ import org.junit.Test
 
 class FaceSearchEngineTest {
 
-    private fun photo(id: String, embedding: FloatArray): IndexedPhoto {
-        val face = IndexedFace(0, 0f, 0f, 10f, 10f, 0.9f, embedding)
+    private fun photo(id: String, embedding: FloatArray, modelSha256: String = FaceModelManager.getArcFaceSha256()): IndexedPhoto {
+        val face = IndexedFace(0, 0f, 0f, 10f, 10f, 0.9f, embedding, modelSha256)
         return IndexedPhoto(id = id, uri = "content://x/$id",
             displayName = "$id.jpg", importedAtMillis = 0L, faces = listOf(face), indexed = true)
     }
@@ -108,6 +108,18 @@ class FaceSearchEngineTest {
 
         assertEquals(1, hits.size)
         assertEquals("arcface", hits.first().photo.id)
+    }
+
+    @Test
+    fun searchSkipsEmbeddingFromDifferentModelFingerprint() {
+        val lib = PhotoLibrary()
+        lib.add(photo("stale-model", floatArrayOf(1f, 0f), "old-model-sha256"))
+        lib.add(photo("current-model", floatArrayOf(1f, 0f)))
+
+        val hits = FaceSearchEngine.search(lib, floatArrayOf(1f, 0f), threshold = 0.5)
+
+        assertEquals(1, hits.size)
+        assertEquals("current-model", hits.single().photo.id)
     }
 
     @Test

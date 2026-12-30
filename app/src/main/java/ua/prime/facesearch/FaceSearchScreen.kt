@@ -285,17 +285,25 @@ fun FaceSearchScreen() {
                 var vectorsStored = 0
                 if (indexReady) {
                     val imageIds = indexedImages.associateBy { it.imageUrl.lowercase().trimEnd('/') }
+                    val matchesByUrl = report.matches.associateBy { it.result.url.lowercase().trimEnd('/') }
                     withContext(Dispatchers.IO) {
-                        for (match in report.matches) {
-                            val indexed = imageIds[match.result.url.lowercase().trimEnd('/')] ?: continue
+                        for (url in report.analyzedCandidateUrls) {
+                            val indexed = imageIds[url.lowercase().trimEnd('/')] ?: continue
+                            val match = matchesByUrl[url.lowercase().trimEnd('/')]
                             try {
-                                PublicFaceIndexClient.storeEmbedding(
-                                    context.applicationContext,
-                                    indexed.id,
-                                    match.embedding,
-                                    match.faceQuality
-                                )
-                                vectorsStored++
+                                if (match != null) {
+                                    PublicFaceIndexClient.storeEmbedding(
+                                        context.applicationContext,
+                                        indexed.id,
+                                        match.embedding,
+                                        match.faceQuality
+                                    )
+                                    vectorsStored++
+                                    PublicFaceIndexClient.markImageScanned(context.applicationContext, indexed.id, "scanned")
+                                } else {
+                                    val scanStatus = if (url in report.noFaceCandidateUrls) "no_face" else "scanned"
+                                    PublicFaceIndexClient.markImageScanned(context.applicationContext, indexed.id, scanStatus)
+                                }
                             } catch (_: Exception) { }
                         }
                     }

@@ -209,11 +209,7 @@ fun FaceSearchScreen() {
                 }
                 onlineScanReport = report
                 onlineFaceMatches = report.matches
-                status = if (report.matches.isEmpty()) {
-                    "Біометричних збігів вище порога не знайдено. Отримано кандидатів: ${report.candidatesReceived}; фото: ${report.photoCandidates}; завантажено й перевірено: ${report.candidatesScanned}; з обличчями: ${report.candidatesWithFaces}; без облич: ${report.candidatesWithoutFaces}; нижче порога: ${report.belowThreshold}; помилки завантаження: ${report.downloadFailures}; помилки аналізу: ${report.analysisFailures}. Поріг: 50%."
-                } else {
-                    "Знайдено ${report.matches.size} кандидатів із біометричною схожістю від 50%. Отримано фото: ${report.photoCandidates}; перевірено: ${report.candidatesScanned}; з обличчями: ${report.candidatesWithFaces}; помилки завантаження: ${report.downloadFailures}; помилки аналізу: ${report.analysisFailures}. Переглянь джерела вручну."
-                }
+                status = OnlineFaceMatcher.diagnosticMessage(report, threshold = 0.50)
             } catch (e: Exception) {
                 error = e.message ?: "Помилка біометричного інтернет-пошуку."
                 status = "Інтернет-пошук не завершився."

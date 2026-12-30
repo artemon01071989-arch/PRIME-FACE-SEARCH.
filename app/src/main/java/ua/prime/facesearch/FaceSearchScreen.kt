@@ -199,7 +199,7 @@ fun FaceSearchScreen() {
                 status = if (report.matches.isEmpty()) {
                     "Біометричних збігів не знайдено. Перевірено фото: ${report.candidatesScanned}; з обличчями: ${report.candidatesWithFaces}; без облич: ${report.candidatesWithoutFaces}; помилок завантаження: ${report.downloadFailures}. Порогова косинусна схожість — 0,50."
                 } else {
-                    "Знайдено ${report.matches.size} кандидатів із біометричною схожістю вище порога. Перевірено фото: ${report.candidatesScanned}; з обличчями: ${report.candidatesWithFaces}. Переглянь джерела вручну."
+                    "Знайдено ${report.matches.size} кандидатів із косинусним балом не нижче порога 0,50. Це не підтвердження особи. Перевірено фото: ${report.candidatesScanned}; з обличчями: ${report.candidatesWithFaces}. Переглянь джерела вручну."
                 }
             } catch (e: Exception) {
                 error = e.message ?: "Помилка біометричного інтернет-пошуку."
@@ -541,7 +541,7 @@ fun FaceSearchScreen() {
                                 )
                                 Text(item.title, color = MaterialTheme.colorScheme.onSurface, fontSize = 10.sp, maxLines = 2)
                                 Text(
-                                    "Обличчя #${match.matchedFaceIndex} · косинус ${(match.similarity * 100).roundToInt()}%",
+                                    "Обличчя #${match.matchedFaceIndex} · косинусний бал ${match.similarity}",
                                     color = MaterialTheme.colorScheme.primary,
                                     fontSize = 9.sp,
                                     maxLines = 2
@@ -582,7 +582,7 @@ fun FaceSearchScreen() {
                         AsyncImage(model = Uri.parse(hit.photo.uri), contentDescription = hit.photo.displayName, modifier = Modifier.size(64.dp).clip(RoundedCornerShape(6.dp)))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(hit.photo.displayName, color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp)
-                            Text("Обличчя #${hit.face.faceIndex} · Схожість ${(hit.similarity * 100).roundToInt().coerceIn(0, 100)}%", color = MaterialTheme.colorScheme.primary, fontSize = 12.sp)
+                            Text("Обличчя #${hit.face.faceIndex} · Косинусний бал ${hit.similarity}", color = MaterialTheme.colorScheme.primary, fontSize = 12.sp)
                             Text(hit.photo.uri, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f), fontSize = 9.sp, maxLines = 2)
                         }
                     }

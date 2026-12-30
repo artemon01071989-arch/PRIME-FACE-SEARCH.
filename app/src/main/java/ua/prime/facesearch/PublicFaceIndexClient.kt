@@ -116,6 +116,14 @@ object PublicFaceIndexClient {
     }
 
 
+    fun markImageScanned(context: Context, imageId: Long, status: String) {
+        require(status in setOf("scanned", "no_face", "blocked", "failed", "skipped"))
+        invoke(context, JSONObject()
+            .put("action", "mark_scanned")
+            .put("image_id", imageId)
+            .put("status", status))
+    }
+
     fun storeEmbedding(
         context: Context,
         imageId: Long,

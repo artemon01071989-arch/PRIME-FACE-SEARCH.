@@ -61,6 +61,7 @@ object GoogleLensSearch {
             .addQueryParameter("type", "visual_matches")
             .addQueryParameter("hl", "uk")
             .addQueryParameter("country", "ua")
+            .addQueryParameter("safe", "active")
             .addQueryParameter("api_key", apiKey.trim())
             .build()
         val searchRequest = Request.Builder().url(searchUrl).get().build()

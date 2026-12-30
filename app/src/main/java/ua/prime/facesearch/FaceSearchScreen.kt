@@ -108,7 +108,7 @@ fun FaceSearchScreen() {
                 status = "Відновлено ArcFace-індекс: ${restored.size} фото, ${restored.sumOf { it.faceCount }} облич."
             }
             if (incompatibleVectors > 0) {
-                status = "Пропущено $incompatibleVectors старих векторів SFace: вони несумісні з ArcFace. Повторно додайте ці фото до локальної бази."
+                status = "Пропущено $incompatibleVectors векторів із несумісною версією моделі або SHA-256. Повторно проіндексуйте ці локальні фото."
             }
         } catch (e: Exception) {
             error = "Не вдалося відновити зашифрований індекс: ${e.message ?: "невідома помилка"}"
@@ -304,7 +304,7 @@ fun FaceSearchScreen() {
                                         displayName = uri.lastPathSegment?.substringAfterLast('/') ?: "Фото",
                                         importedAtMillis = System.currentTimeMillis(),
                                         faces = result.faces.map { face ->
-                                            IndexedFace(face.index, face.x, face.y, face.width, face.height, face.confidence, face.embedding)
+                                            IndexedFace(face.index, face.x, face.y, face.width, face.height, face.confidence, face.embedding, face.modelSha256)
                                         },
                                         indexed = result.faces.isNotEmpty()
                                     )

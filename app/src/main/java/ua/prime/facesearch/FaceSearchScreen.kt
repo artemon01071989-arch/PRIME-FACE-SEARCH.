@@ -710,36 +710,38 @@ fun FaceSearchScreen() {
                                 )
                             }
                             Text(item.source, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f), fontSize = 9.sp, maxLines = 1)
-                            Button(
-                                onClick = {
-                                    if (working) return@Button
-                                    working = true
-                                    error = null
-                                    scope.launch {
-                                        try {
-                                            val downloaded = withContext(Dispatchers.IO) {
-                                                PublicPageInspector.downloadPublicMedia(item.url)
+                            if (item.type == SearchResultType.PHOTO || item.type == SearchResultType.VIDEO) {
+                                Button(
+                                    onClick = {
+                                        if (working) return@Button
+                                        working = true
+                                        error = null
+                                        scope.launch {
+                                            try {
+                                                val downloaded = withContext(Dispatchers.IO) {
+                                                    PublicPageInspector.downloadPublicMedia(item.url)
+                                                }
+                                                pendingMediaDownload = downloaded
+                                                val extension = when (downloaded.second) {
+                                                    "image/jpeg" -> "jpg"
+                                                    "image/png" -> "png"
+                                                    "image/webp" -> "webp"
+                                                    "video/mp4" -> "mp4"
+                                                    "video/webm" -> "webm"
+                                                    else -> "bin"
+                                                }
+                                                mediaSaveLauncher.launch("PRIME-FACE-SEARCH-${System.currentTimeMillis()}.$extension")
+                                            } catch (e: Exception) {
+                                                error = e.message ?: "Не вдалося завантажити медіафайл."
+                                            } finally {
+                                                working = false
                                             }
-                                            pendingMediaDownload = downloaded
-                                            val extension = when (downloaded.second) {
-                                                "image/jpeg" -> "jpg"
-                                                "image/png" -> "png"
-                                                "image/webp" -> "webp"
-                                                "video/mp4" -> "mp4"
-                                                "video/webm" -> "webm"
-                                                else -> "bin"
-                                            }
-                                            mediaSaveLauncher.launch("PRIME-FACE-SEARCH-${System.currentTimeMillis()}.$extension")
-                                        } catch (e: Exception) {
-                                            error = e.message ?: "Не вдалося завантажити медіафайл."
-                                        } finally {
-                                            working = false
                                         }
-                                    }
-                                },
-                                enabled = !working,
-                                modifier = Modifier.padding(top = 4.dp)
-                            ) { Text("ЗБЕРЕГТИ ФАЙЛ", fontSize = 9.sp) }
+                                    },
+                                    enabled = !working,
+                                    modifier = Modifier.padding(top = 4.dp)
+                                ) { Text("ЗБЕРЕГТИ ФАЙЛ", fontSize = 9.sp) }
+                            }
                         }
                     }
                 }

@@ -127,6 +127,27 @@ class SearchAggregatorTest {
         assertEquals(SearchResultType.PHOTO, results.single().type)
     }
 
+
+    @Test
+    fun parsesDuckDuckGoImageJsonAndKeepsSourcePage() {
+        val json = """{"results":[
+            {"title":"Public portrait","image":"https://cdn.example.org/photo.jpg","url":"https://publisher.example.org/story"},
+            {"title":"Unsafe protocol","image":"http://cdn.example.org/nope.jpg","url":"https://publisher.example.org/nope"},
+            {"title":"Duplicate","image":"https://cdn.example.org/photo.jpg","url":"https://publisher.example.org/duplicate"}
+        ]}"""
+        val results = DuckDuckGoImageSearch.parse(json)
+        assertEquals(1, results.size)
+        assertEquals("https://cdn.example.org/photo.jpg", results.single().url)
+        assertEquals("https://publisher.example.org/story", results.single().snippet)
+        assertEquals(SearchResultType.PHOTO, results.single().type)
+    }
+
+    @Test
+    fun duckDuckGoImageParserRejectsInvalidJson() {
+        val results = runCatching { DuckDuckGoImageSearch.parse("not-json") }
+        assertTrue(results.isFailure)
+    }
+
     @Test
     fun parsesBingVideoResultLinks() {
         val html = """
@@ -145,13 +166,14 @@ class SearchAggregatorTest {
 
     @Test
     fun sourcesListContainsWebAndPublicSocialSearchScopes() {
-        assertEquals(20, SearchAggregator.sources.size)
+        assertEquals(21, SearchAggregator.sources.size)
         assertTrue(SearchAggregator.sources.any { it.name == "DuckDuckGo" })
         assertTrue(SearchAggregator.sources.any { it.name == "Bing Images" })
+        assertTrue(SearchAggregator.sources.any { it.name == "DuckDuckGo Images" && it.parser == "DuckDuckGo Images" })
         assertTrue(SearchAggregator.sources.any { it.name == "Reddit · DuckDuckGo" && it.siteDomain == "reddit.com" })
         assertTrue(SearchAggregator.sources.any { it.name == "Telegram public pages · Bing" && it.siteDomain == "t.me" })
         assertTrue(SearchAggregator.sources.any { it.name == "Viber public pages · DuckDuckGo" && it.siteDomain == "viber.com" })
-        assertTrue(SearchAggregator.sources.all { it.parser == "DuckDuckGo" || it.parser == "Bing" || it.parser == "Bing Images" || it.parser == "Bing Videos" })
+        assertTrue(SearchAggregator.sources.all { it.parser == "DuckDuckGo" || it.parser == "Bing" || it.parser == "Bing Images" || it.parser == "DuckDuckGo Images" || it.parser == "Bing Videos" })
     }
 
     @Test

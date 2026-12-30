@@ -71,11 +71,18 @@ object SearchAggregator {
                     try {
                         val scopedQuery = source.siteDomain?.let { "site:$it $query" } ?: query
                         val url = if (source.parser == "DuckDuckGo Images") DuckDuckGoImageSearch.buildUrl(scopedQuery) else buildUrl(source, scopedQuery)
-                        val request = Request.Builder()
+                        val requestBuilder = Request.Builder()
                             .url(url)
                             .header("User-Agent", "Mozilla/5.0 (Linux; Android 16) AppleWebKit/537.36 Chrome/131.0 Mobile Safari/537.36")
-                            .header("Accept", "text/html,application/xhtml+xml")
-                            .build()
+                        if (source.parser == "DuckDuckGo Images") {
+                            requestBuilder
+                                .header("Accept", "application/json, text/javascript, */*; q=0.01")
+                                .header("Referer", "https://duckduckgo.com/")
+                                .header("X-Requested-With", "XMLHttpRequest")
+                        } else {
+                            requestBuilder.header("Accept", "text/html,application/xhtml+xml")
+                        }
+                        val request = requestBuilder.build()
                         client.newCall(request).execute().use { response ->
                             if (!response.isSuccessful) {
                                 throw IllegalStateException("HTTP ${response.code}")

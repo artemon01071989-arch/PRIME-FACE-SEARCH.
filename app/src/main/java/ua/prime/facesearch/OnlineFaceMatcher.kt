@@ -134,6 +134,32 @@ object OnlineFaceMatcher {
         )
     }
 
+    /**
+     * Explain the actual stage reached by the online scan. A missing match is not
+     * evidence of a negative biometric result when candidate images were not analyzed.
+     */
+    internal fun diagnosticMessage(report: OnlineFaceScanReport, threshold: Double = DEFAULT_THRESHOLD): String {
+        val best = report.bestSimilarity?.let { "${(it * 100).toInt()}%" } ?: "не обчислена"
+        val thresholdLabel = "${(threshold * 100).toInt()}%"
+        val outcome = when {
+            report.matches.isNotEmpty() ->
+                "Знайдено потенційних біометричних кандидатів: ${report.matches.size}."
+            report.photoCandidates == 0 ->
+                "Google Lens не надав фотографій для біометричної перевірки; отримано лише сторінки або порожній результат."
+            report.candidatesScanned == 0 ->
+                "Жодне кандидатне фото не вдалося завантажити й проаналізувати. Це не означає, що збігів немає."
+            report.analysisFailures == report.candidatesScanned ->
+                "Фото завантажені, але аналіз усіх кандидатів завершився помилкою. Біометричний висновок неможливий."
+            report.candidatesWithFaces == 0 ->
+                "На успішно проаналізованих кандидатних фото облич не виявлено. Перевірте якість мініатюр і роботу детектора."
+            report.belowThreshold > 0 ->
+                "Обличчя в кандидатах виявлені, але найкраща косинусна схожість нижча за поріг. Позитивний збіг не підтверджено."
+            else ->
+                "Кандидатні фото проаналізовані, але недостатньо даних для підтвердження біометричного збігу."
+        }
+        return "$outcome Найвища косинусна схожість: $best; поріг показу: $thresholdLabel. Це технічна оцінка, не ймовірність особи."
+    }
+
     internal data class BestMatch(val similarity: Double, val candidateFaceIndex: Int)
 
     internal fun bestMatch(

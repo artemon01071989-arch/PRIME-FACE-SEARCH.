@@ -70,7 +70,7 @@ declare v_url text := btrim(p_url); v_host text; v_id bigint;
 begin
   if length(v_url)>2048 or v_url !~* '^https://' then raise exception 'Only HTTPS public page URLs are accepted'; end if;
   v_host := lower(split_part(split_part(split_part(v_url,'://',2),'/',1),':',1));
-  if v_host='' or v_host='localhost' or v_host ~ '^(127\\.|10\\.|192\\.168\\.|169\\.254\\.|0\\.)' then raise exception 'Private or local hosts are not accepted'; end if;
+  if v_host='' or v_host='localhost' or v_host ~ '^(127[.]|10[.]|192[.]168[.]|169[.]254[.]|0[.])' then raise exception 'Private or local hosts are not accepted'; end if;
   insert into face_index.sources(canonical_url,domain) values(v_url,v_host)
   on conflict(canonical_url) do update set canonical_url=excluded.canonical_url
   returning id into v_id;

@@ -523,8 +523,13 @@ fun FaceSearchScreen() {
             ) { Text(if (working) "ПЕРЕВІРКА ОБЛИЧ…" else "ШУКАТИ ОБЛИЧЧЯ В ІНТЕРНЕТІ") }
             onlineScanReport?.let { report ->
                 Text(
-                    "БІОМЕТРИЧНА ПЕРЕВІРКА: ${report.candidatesScanned} фото · ${report.candidatesWithFaces} з обличчями · ${report.candidatesWithoutFaces} без облич · ${report.downloadFailures} помилок · ${report.skippedPages} сторінок без фото пропущено",
+                    "БІОМЕТРИЧНА ПЕРЕВІРКА: ${report.candidatesScanned} фото перевірено · ${report.candidatesWithFaces} з обличчями · ${report.candidatesWithoutFaces} без облич · ${report.downloadFailures} помилок · ${report.skippedPages} сторінок без фото",
                     color = MaterialTheme.colorScheme.onSurface,
+                    fontSize = 10.sp
+                )
+                Text(
+                    "Найвища косинусна схожість серед розпізнаних облич: ${report.bestSimilarity?.let { "${(it * 100).roundToInt()}%" } ?: "не обчислена"} · поріг підтвердження: 50%. Це технічна оцінка, не ймовірність особи.",
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f),
                     fontSize = 10.sp
                 )
             }

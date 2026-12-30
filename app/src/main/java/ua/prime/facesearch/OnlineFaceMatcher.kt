@@ -30,7 +30,6 @@ data class OnlineFaceScanReport(
  * Google Lens only discovers candidates; it never decides whether a face matches.
  */
 object OnlineFaceMatcher {
-    private const val MAX_CANDIDATES = 50
     private const val MAX_IMAGE_BYTES = 8 * 1024 * 1024
     private const val MAX_IMAGE_DIMENSION = 4096
     private const val ANALYSIS_MAX_DIMENSION = 1280
@@ -41,15 +40,13 @@ object OnlineFaceMatcher {
         candidates: List<SearchResultItem>,
         queryEmbeddings: List<FloatArray>,
         threshold: Double = DEFAULT_THRESHOLD,
-        maxCandidates: Int = MAX_CANDIDATES
     ): OnlineFaceScanReport {
         require(queryEmbeddings.isNotEmpty()) { "На еталонному фото не виявлено облич." }
         require(threshold in 0.0..1.0) { "Поріг схожості має бути в діапазоні [0, 1]." }
-        require(maxCandidates > 0) { "Ліміт кандидатів має бути більшим за нуль." }
 
         val photos = candidates.filter {
             it.type == SearchResultType.PHOTO && it.url.startsWith("https://", ignoreCase = true)
-        }.take(maxCandidates)
+        }
         val skippedPages = candidates.count { it.type != SearchResultType.PHOTO }
         val matches = mutableListOf<OnlineFaceMatch>()
         var scanned = 0

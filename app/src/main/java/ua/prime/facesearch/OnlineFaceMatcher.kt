@@ -14,7 +14,9 @@ data class OnlineFaceMatch(
     val matchedFaceIndex: Int,
     val detectedFaceCount: Int,
     /** Best available source image URL, preferring the page's original image over a search thumbnail. */
-    val displayImageUrl: String
+    val displayImageUrl: String,
+    val embedding: FloatArray,
+    val faceQuality: Float
 )
 
 data class OnlineFaceScanReport(
@@ -107,7 +109,9 @@ object OnlineFaceMatcher {
                         similarity = best.similarity,
                         matchedFaceIndex = best.candidateFaceIndex,
                         detectedFaceCount = analysis.faces.size,
-                        displayImageUrl = actualImageUrl
+                        displayImageUrl = actualImageUrl,
+                        embedding = analysis.faces[best.candidateFaceIndex - 1].embedding,
+                        faceQuality = analysis.faces[best.candidateFaceIndex - 1].confidence
                     )
                 } else {
                     belowThreshold++

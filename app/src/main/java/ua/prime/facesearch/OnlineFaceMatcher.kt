@@ -167,7 +167,7 @@ object OnlineFaceMatcher {
                 connection.disconnect()
             }
         }
-        val bytes = downloaded
+        val bytes = downloaded ?: throw IOException("Не вдалося завантажити кандидатне фото.")
 
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)

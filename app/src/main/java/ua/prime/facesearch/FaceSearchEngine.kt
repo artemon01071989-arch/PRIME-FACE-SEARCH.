@@ -33,7 +33,8 @@ object FaceSearchEngine {
         val hits = mutableListOf<IndexedFaceSearchHit>()
         for (photo in library.indexedPhotos()) {
             for (face in photo.faces) {
-                // Skip stale or foreign-model vectors instead of failing the entire search.
+                // Never compare vectors produced by a different ONNX model file.
+                if (face.modelSha256 != FaceModelManager.getArcFaceSha256()) continue
                 if (face.embedding.size != queryEmbedding.size) continue
                 val sim = LocalFaceAnalyzer.cosineSimilarity(queryEmbedding, face.embedding)
                 if (sim >= threshold) {
@@ -90,6 +91,8 @@ object FaceSearchEngine {
                 var isDup = false
                 for (fa in a.faces) {
                     for (fb in b.faces) {
+                        if (fa.modelSha256 != FaceModelManager.getArcFaceSha256() ||
+                            fb.modelSha256 != FaceModelManager.getArcFaceSha256()) continue
                         if (fa.embedding.size != fb.embedding.size) continue
                         if (LocalFaceAnalyzer.cosineSimilarity(fa.embedding, fb.embedding) >= duplicateThreshold) {
                             isDup = true

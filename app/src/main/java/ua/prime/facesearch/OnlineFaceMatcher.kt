@@ -21,7 +21,8 @@ data class OnlineFaceScanReport(
     val candidatesWithFaces: Int,
     val candidatesWithoutFaces: Int,
     val downloadFailures: Int,
-    val skippedPages: Int
+    val skippedPages: Int,
+    val bestSimilarity: Double?
 )
 
 /**
@@ -53,11 +54,19 @@ object OnlineFaceMatcher {
         var withFaces = 0
         var withoutFaces = 0
         var failures = 0
+        var bestSimilarity: Double? = null
 
         for (candidate in photos) {
             var bitmap: Bitmap? = null
             try {
-                bitmap = downloadCandidateBitmap(candidate.url)
+                // Google Lens thumbnails are often heavily compressed. Prefer the
+                // original image advertised by the public source page, then fall back
+                // to the Lens thumbnail if the page cannot expose one.
+                val originalUrl = candidate.snippet?.let(::resolveOriginalImageUrl)
+                bitmap = if (originalUrl != null && originalUrl != candidate.url) {
+                    try { downloadCandidateBitmap(originalUrl) }
+                    catch (_: Exception) { downloadCandidateBitmap(candidate.url) }
+                } else downloadCandidateBitmap(candidate.url)
                 scanned++
                 val analysis = LocalFaceAnalyzer.analyze(context.applicationContext, bitmap)
                 if (analysis.faces.isEmpty()) {
@@ -66,6 +75,7 @@ object OnlineFaceMatcher {
                 }
                 withFaces++
                 val best = bestMatch(queryEmbeddings, analysis.faces.map { it.embedding }) ?: continue
+                if (bestSimilarity == null || best.similarity > bestSimilarity!!) bestSimilarity = best.similarity
                 if (best.similarity >= threshold) {
                     matches += OnlineFaceMatch(
                         result = candidate,
@@ -89,7 +99,8 @@ object OnlineFaceMatcher {
             candidatesWithFaces = withFaces,
             candidatesWithoutFaces = withoutFaces,
             downloadFailures = failures,
-            skippedPages = skippedPages
+            skippedPages = skippedPages,
+            bestSimilarity = bestSimilarity
         )
     }
 
@@ -111,6 +122,61 @@ object OnlineFaceMatcher {
             }
         }
         return best
+    }
+
+
+    /**
+     * Resolve og:image / twitter:image from a public HTTPS source page.
+     * The page is read with a strict byte cap; only HTTPS image URLs are accepted.
+     */
+    private fun resolveOriginalImageUrl(rawPageUrl: String): String? {
+        return try {
+            val page = URL(rawPageUrl)
+            if (!page.protocol.equals("https", true) || page.host.isBlank() || page.userInfo != null) return null
+            val connection = (page.openConnection() as HttpURLConnection).apply {
+                instanceFollowRedirects = false
+                connectTimeout = 5_000
+                readTimeout = 7_000
+                requestMethod = "GET"
+                setRequestProperty("User-Agent", "Mozilla/5.0 PRIME-FACE-SEARCH/1.0")
+                setRequestProperty("Accept", "text/html,application/xhtml+xml")
+            }
+            try {
+                if (connection.responseCode !in 200..299) return null
+                if (!connection.contentType.orEmpty().contains("html", true)) return null
+                val html = connection.inputStream.bufferedReader(Charsets.UTF_8).use { reader ->
+                    val out = StringBuilder()
+                    val buffer = CharArray(4096)
+                    while (out.length < 1_500_000) {
+                        val count = reader.read(buffer, 0, minOf(buffer.size, 1_500_000 - out.length))
+                        if (count < 0) break
+                        out.append(buffer, 0, count)
+                    }
+                    out.toString()
+                }
+                val tags = Regex("<meta\\b[^>]*>", RegexOption.IGNORE_CASE).findAll(html)
+                for (tag in tags) {
+                    val attrs = Regex("""([\\w:-]+)\\s*=\\s*["']([^"']*)["']""")
+                        .findAll(tag.value)
+                        .associate { it.groupValues[1].lowercase() to it.groupValues[2] }
+                    val key = (attrs["property"] ?: attrs["name"] ?: "").lowercase()
+                    if (key == "og:image" || key == "twitter:image") {
+                        val raw = attrs["content"]?.replace("&amp;", "&")?.trim().orEmpty()
+                        if (raw.isNotBlank()) {
+                            val image = URL(page, raw)
+                            if (image.protocol.equals("https", true) && image.host.isNotBlank() && image.userInfo == null) {
+                                return image.toString()
+                            }
+                        }
+                    }
+                }
+                null
+            } finally {
+                connection.disconnect()
+            }
+        } catch (_: Exception) {
+            null
+        }
     }
 
     private fun downloadCandidateBitmap(rawUrl: String): Bitmap {

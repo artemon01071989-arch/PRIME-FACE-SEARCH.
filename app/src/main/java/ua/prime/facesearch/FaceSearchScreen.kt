@@ -9,6 +9,7 @@ import android.os.Build
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.FileProvider
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -81,6 +82,7 @@ fun FaceSearchScreen() {
     var internetConsent by remember { mutableStateOf(false) }
     var internetUploadConsent by remember { mutableStateOf(false) }
     var internetMatches by remember { mutableStateOf<List<InternetFaceMatch>>(emptyList()) }
+    var savedInternetPhotos by remember { mutableStateOf<List<SavedInternetPhoto>>(emptyList()) }
 
     var indexedPhotos by remember { mutableStateOf<List<IndexedPhoto>>(emptyList()) }
     var restoringLibrary by remember { mutableStateOf(true) }
@@ -88,6 +90,12 @@ fun FaceSearchScreen() {
     var working by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var status by remember { mutableStateOf("Оберіть еталонне фото та додайте фотографії для локального пошуку.") }
+
+    LaunchedEffect(Unit) {
+        savedInternetPhotos = withContext(Dispatchers.IO) {
+            InternetResultStore.list(context.applicationContext)
+        }
+    }
 
     LaunchedEffect(Unit) {
         preparingModels = true
@@ -578,6 +586,83 @@ fun FaceSearchScreen() {
                         )
                         Text(item.title, color = MaterialTheme.colorScheme.onSurface, fontSize = 11.sp, maxLines = 2)
                         Text(item.pageUrl ?: item.imageUrl, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f), fontSize = 9.sp, maxLines = 2)
+                        val alreadySaved = savedInternetPhotos.any { it.sourceUrl == item.imageUrl }
+                        Button(
+                            onClick = {
+                                if (working || alreadySaved) return@Button
+                                working = true
+                                error = null
+                                scope.launch {
+                                    try {
+                                        val saved = withContext(Dispatchers.IO) {
+                                            val fullImage = downloadFaceBitmap(item.imageUrl)
+                                            try {
+                                                InternetResultStore.save(
+                                                    context = context.applicationContext,
+                                                    bitmap = fullImage,
+                                                    sourceUrl = item.imageUrl,
+                                                    pageUrl = item.pageUrl.orEmpty(),
+                                                    title = item.title,
+                                                    similarity = item.similarity,
+                                                    faceCount = item.faceCount
+                                                )
+                                            } finally {
+                                                if (!fullImage.isRecycled) fullImage.recycle()
+                                            }
+                                        }
+                                        savedInternetPhotos = withContext(Dispatchers.IO) {
+                                            InternetResultStore.list(context.applicationContext)
+                                        }
+                                        status = "Фото збережено в особисту галерею PRIME FACE SEARCH: ${saved.title}"
+                                    } catch (e: Exception) {
+                                        error = "Не вдалося зберегти фото: ${e.message ?: "помилка завантаження"}"
+                                    } finally {
+                                        working = false
+                                    }
+                                }
+                            },
+                            enabled = !working && !alreadySaved,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(if (alreadySaved) "ЗБЕРЕЖЕНО" else "ЗАВАНТАЖИТИ ТА ЗБЕРЕГТИ ФОТО")
+                        }
+                    }
+                }
+            }
+
+            if (savedInternetPhotos.isNotEmpty()) {
+                Spacer(Modifier.height(10.dp))
+                Text("МОЇ ЗБЕРЕЖЕНІ ІНТЕРНЕТ-ФОТО", color = MaterialTheme.colorScheme.primary, fontSize = 14.sp)
+                savedInternetPhotos.forEach { saved ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        AsyncImage(
+                            model = saved.imageFile,
+                            contentDescription = saved.title,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.size(76.dp).clip(RoundedCornerShape(6.dp))
+                                .clickable {
+                                    runCatching {
+                                        val uri = FileProvider.getUriForFile(
+                                            context,
+                                            "${context.packageName}.fileprovider",
+                                            saved.imageFile
+                                        )
+                                        val intent = Intent(Intent.ACTION_VIEW).apply {
+                                            setDataAndType(uri, "image/jpeg")
+                                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                        }
+                                        context.startActivity(Intent.createChooser(intent, "Відкрити збережене фото"))
+                                    }.onFailure { error = "Не вдалося відкрити збережене фото: ${it.message}" }
+                                }
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(saved.title, color = MaterialTheme.colorScheme.onSurface, fontSize = 11.sp, maxLines = 2)
+                            Text("Схожість: ${"%.3f".format(saved.similarity)} · облич: ${saved.faceCount}", color = MaterialTheme.colorScheme.primary, fontSize = 10.sp)
+                            Text("Збережено локально", color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f), fontSize = 9.sp)
+                        }
                     }
                 }
             }

@@ -548,8 +548,11 @@ fun FaceSearchScreen() {
                     ) {
                         if (item.type == SearchResultType.PHOTO) {
                             AsyncImage(
-                                model = item.url,
+                                // For confirmed biometric matches, show the original image URL
+                                // fetched from the source page when available, not the compressed Lens thumbnail.
+                                model = match?.displayImageUrl ?: item.url,
                                 contentDescription = item.title,
+                                contentScale = ContentScale.Crop,
                                 modifier = Modifier.size(88.dp).clip(RoundedCornerShape(7.dp))
                             )
                         } else {

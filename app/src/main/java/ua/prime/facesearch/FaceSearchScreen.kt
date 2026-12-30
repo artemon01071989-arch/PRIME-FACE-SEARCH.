@@ -573,7 +573,7 @@ fun FaceSearchScreen() {
             )
             Button(
                 onClick = { runOnlineSearch() },
-                enabled = queryBitmap != null && serpApiKey.isNotBlank() && modelsReady && !working,
+                enabled = queryBitmap != null && modelsReady && !working,
                 modifier = Modifier.fillMaxWidth()
             ) { Text(if (working) "ПЕРЕВІРКА ОБЛИЧ…" else "ШУКАТИ ОБЛИЧЧЯ В ІНТЕРНЕТІ") }
             Spacer(Modifier.height(12.dp))

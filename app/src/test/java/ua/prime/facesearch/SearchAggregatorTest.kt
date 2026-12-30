@@ -143,6 +143,12 @@ class SearchAggregatorTest {
     }
 
     @Test
+    fun duckDuckGoImageParserDoesNotTreatSourcePageAsImage() {
+        val json = """{"results":[{"title":"Page without image URL","url":"https://publisher.example.org/story"}]}"""
+        assertTrue(DuckDuckGoImageSearch.parse(json).isEmpty())
+    }
+
+    @Test
     fun duckDuckGoImageParserRejectsInvalidJson() {
         val results = runCatching { DuckDuckGoImageSearch.parse("not-json") }
         assertTrue(results.isFailure)

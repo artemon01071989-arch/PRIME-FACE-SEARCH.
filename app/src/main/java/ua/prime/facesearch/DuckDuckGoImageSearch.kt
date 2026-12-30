@@ -47,7 +47,7 @@ internal object DuckDuckGoImageSearch {
             } ?: throw IllegalStateException("DuckDuckGo did not provide an image-search token.")
         }
 
-        return "https://duckduckgo.com/i.js?q=$encoded&o=json&vqd=${URLEncoder.encode(token, "UTF-8")}&f=,,,,,&p=1"
+        return "https://duckduckgo.com/i.js?q=$encoded&o=json&l=us-en&vqd=${URLEncoder.encode(token, "UTF-8")}&f=,,,,,&p=1"
     }
 
     /** Parses the JSON result schema into ordinary public image candidates. */

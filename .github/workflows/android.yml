@@ -6,10 +6,12 @@ on:
     branches:
       - main
       - fix/ci-setup
+      - feat/public-photo-discovery-safe
   pull_request:
     branches:
       - main
       - fix/ci-setup
+      - feat/public-photo-discovery-safe
   workflow_dispatch:
 
 permissions:

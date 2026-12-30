@@ -64,8 +64,8 @@ class PaginatedResultsTest {
 
     @Test
     fun resetRestartsPagination() {
-        val photos = (1..50).map { photo(it) }
-        val videos = (1..25).map { video(it) }
+        val photos = (1..150).map { photo(it) }
+        val videos = (1..75).map { video(it) }
         val paginator = ResultPaginator(photos, videos)
         paginator.loadNextPage()
         paginator.loadNextPage()

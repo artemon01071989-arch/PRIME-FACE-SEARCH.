@@ -1,7 +1,5 @@
 package ua.prime.facesearch
 
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
@@ -58,7 +56,7 @@ internal object DuckDuckGoImageSearch {
         val results = root.optJSONArray("results") ?: return emptyList()
         return (0 until results.length()).mapNotNull { index ->
             val item = results.optJSONObject(index) ?: return@mapNotNull null
-            val imageUrl = safeHttps(item.optString("image").ifBlank { item.optString("url") })
+            val imageUrl = safeHttps(item.optString("image"))
                 ?: return@mapNotNull null
             val title = item.optString("title").trim().ifBlank { "DuckDuckGo image result" }
             val sourcePage = safeHttps(item.optString("url"))

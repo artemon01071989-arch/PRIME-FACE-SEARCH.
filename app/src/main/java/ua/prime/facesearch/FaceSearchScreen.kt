@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
@@ -46,6 +47,16 @@ import kotlin.math.roundToInt
 import java.net.HttpURLConnection
 import java.net.URL
 
+
+private data class InternetFaceMatch(
+    val imageUrl: String,
+    val pageUrl: String?,
+    val title: String,
+    val preview: Bitmap,
+    val similarity: Double,
+    val faceCount: Int
+)
+
 @Composable
 fun FaceSearchScreen() {
     val context = LocalContext.current
@@ -66,6 +77,10 @@ fun FaceSearchScreen() {
     var comparisonBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var comparisonAnalysis by remember { mutableStateOf<LocalFaceAnalysis?>(null) }
     var comparisonReport by remember { mutableStateOf<FaceComparisonReport?>(null) }
+    var serpApiKey by remember { mutableStateOf("") }
+    var internetConsent by remember { mutableStateOf(false) }
+    var internetUploadConsent by remember { mutableStateOf(false) }
+    var internetMatches by remember { mutableStateOf<List<InternetFaceMatch>>(emptyList()) }
 
     var indexedPhotos by remember { mutableStateOf<List<IndexedPhoto>>(emptyList()) }
     var restoringLibrary by remember { mutableStateOf(true) }
@@ -127,6 +142,7 @@ fun FaceSearchScreen() {
             queryUri = uri
             queryAnalysis = null
             hits = emptyList()
+            internetMatches = emptyList()
             comparisonReport = null
             working = true
             error = null
@@ -329,6 +345,96 @@ fun FaceSearchScreen() {
         }
     }
 
+    fun runInternetFaceSearch() {
+        val reference = queryBitmap
+        val apiKey = serpApiKey.trim()
+        if (reference == null) { error = "Спочатку виберіть еталонне фото."; return }
+        if (apiKey.isBlank()) { error = "Введіть API-ключ SerpApi. Ключ зберігається лише в пам’яті екрана."; return }
+        if (!modelsReady) { error = "Моделі SCRFD-10G / AdaFace IR-50 ще не готові."; return }
+        if (!internetConsent) { error = "Підтвердіть, що маєте право або згоду на порівняння знайдених зображень."; return }
+        if (!internetUploadConsent) { error = "Підтвердіть передавання еталонного фото зовнішньому сервісу Google Lens через SerpApi."; return }
+        if (working) return
+        working = true
+        error = null
+        internetMatches = emptyList()
+        status = "Підготовка еталона та передавання фото для зворотного пошуку Google Lens…"
+        scope.launch {
+            try {
+                val referenceFaces = withContext(Dispatchers.IO) {
+                    LocalFaceAnalyzer.analyze(context.applicationContext, reference).faces
+                }
+                require(referenceFaces.isNotEmpty()) { "На еталонному фото не знайдено обличчя." }
+                val candidates = withContext(Dispatchers.IO) {
+                    GoogleLensSearch.search(reference, apiKey)
+                }
+                require(candidates.isNotEmpty()) { "Google Lens не повернув доступних візуальних збігів." }
+                status = "Google Lens повернув ${candidates.size} кандидатів. Перевіряю обличчя локально на телефоні…"
+                val matches = mutableListOf<InternetFaceMatch>()
+                var rejected = 0
+                var firstCandidateError: String? = null
+                val toCheck = candidates.take(50)
+                for ((index, candidate) in toCheck.withIndex()) {
+                    try {
+                        val match = withContext(Dispatchers.IO) {
+                            val bitmap = downloadFaceBitmap(candidate.url)
+                            try {
+                                val foundFaces = LocalFaceAnalyzer.analyze(context.applicationContext, bitmap).faces
+                                if (foundFaces.isEmpty()) null else {
+                                    val best = referenceFaces.maxOf { sourceFace ->
+                                        foundFaces.maxOf { foundFace ->
+                                            LocalFaceAnalyzer.cosineSimilarity(sourceFace.embedding, foundFace.embedding)
+                                        }
+                                    }
+                                    if (best < 0.50) null else {
+                                        val scale = minOf(1.0, 480.0 / maxOf(bitmap.width, bitmap.height))
+                                        val preview = if (scale < 1.0) {
+                                            Bitmap.createScaledBitmap(
+                                                bitmap,
+                                                (bitmap.width * scale).toInt().coerceAtLeast(1),
+                                                (bitmap.height * scale).toInt().coerceAtLeast(1),
+                                                true
+                                            )
+                                        } else {
+                                            bitmap.copy(Bitmap.Config.RGB_565, false)
+                                        }
+                                        InternetFaceMatch(
+                                            imageUrl = candidate.url,
+                                            pageUrl = candidate.snippet,
+                                            title = candidate.title,
+                                            preview = preview,
+                                            similarity = best,
+                                            faceCount = foundFaces.size
+                                        )
+                                    }
+                                }
+                            } finally {
+                                bitmap.recycle()
+                            }
+                        }
+                        if (match != null) matches.add(match) else rejected++
+                    } catch (e: Exception) {
+                        rejected++
+                        if (firstCandidateError == null) {
+                            firstCandidateError = "${e.javaClass.simpleName}: ${e.message ?: "без деталей"}"
+                        }
+                    }
+                    status = "Перевірено ${index + 1}/${toCheck.size} зображень · збігів вище порога: ${matches.size} · пропущено: $rejected"
+                }
+                internetMatches = matches.sortedByDescending { it.similarity }
+                status = "Зворотний пошук завершено: отримано ${candidates.size} кандидатів, перевірено ${toCheck.size}, знайдено ${matches.size} збігів із косинусною схожістю ≥ 0,50. Пропущено/недоступно: $rejected. Це не підтвердження особи й не повне сканування інтернету." +
+                    (firstCandidateError?.let { " Приклад помилки завантаження: $it." } ?: "")
+            } catch (e: OutOfMemoryError) {
+                error = "Недостатньо пам’яті для перевірки інтернет-результатів. Спробуйте фото меншого розміру."
+                status = "Інтернет-пошук перервано."
+            } catch (e: Exception) {
+                error = "${e.javaClass.simpleName}: ${e.message ?: "Не вдалося виконати зворотний пошук."}"
+                status = "Інтернет-пошук не завершився. Перевірте повідомлення про помилку."
+            } finally {
+                working = false
+            }
+        }
+    }
+
     fun runComparison() {
         val first = queryBitmap
         val second = comparisonBitmap
@@ -449,7 +555,62 @@ fun FaceSearchScreen() {
             )
 
             Spacer(Modifier.height(12.dp))
-            Text("3. ПОРІВНЯННЯ ДВОХ ФОТО", color = MaterialTheme.colorScheme.primary, fontSize = 13.sp)
+            Spacer(Modifier.height(14.dp))
+            Text("3. БІОМЕТРИЧНИЙ ПОШУК В ІНТЕРНЕТІ", color = MaterialTheme.colorScheme.primary, fontSize = 14.sp)
+            Text(
+                "Еталонне фото передається SerpApi для Google Lens. Отримані фотографії завантажуються на телефон, а SCRFD + AdaFace порівнюють обличчя локально. API-ключ не зберігається після закриття екрана.",
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f),
+                fontSize = 10.sp
+            )
+            OutlinedTextField(
+                value = serpApiKey,
+                onValueChange = { serpApiKey = it },
+                label = { Text("SerpApi API key") },
+                singleLine = true,
+                enabled = !working,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                Checkbox(checked = internetConsent, onCheckedChange = { internetConsent = it }, enabled = !working)
+                Text("Маю право або згоду на біометричне порівняння знайдених фотографій.", color = MaterialTheme.colorScheme.onSurface, fontSize = 10.sp)
+            }
+            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                Checkbox(checked = internetUploadConsent, onCheckedChange = { internetUploadConsent = it }, enabled = !working)
+                Text("Дозволяю передати еталонне фото SerpApi / Google Lens для зворотного пошуку.", color = MaterialTheme.colorScheme.onSurface, fontSize = 10.sp)
+            }
+            Button(
+                onClick = { runInternetFaceSearch() },
+                enabled = !working && queryBitmap != null && modelsReady,
+                modifier = Modifier.fillMaxWidth()
+            ) { Text(if (working) "ПОШУК І БІОМЕТРИЧНА ПЕРЕВІРКА…" else "ШУКАТИ МОЄ ОБЛИЧЧЯ В ІНТЕРНЕТІ") }
+            if (internetMatches.isNotEmpty()) {
+                Text("ІНТЕРНЕТ-ЗБІГИ", color = MaterialTheme.colorScheme.primary, fontSize = 14.sp)
+                internetMatches.forEachIndexed { index, item ->
+                    Column(
+                        modifier = Modifier.fillMaxWidth().clickable {
+                            val target = item.pageUrl ?: item.imageUrl
+                            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(target))) }
+                                .onFailure { error = "Не вдалося відкрити джерело: ${it.message}" }
+                        }.padding(vertical = 6.dp)
+                    ) {
+                        AsyncImage(
+                            model = item.preview,
+                            contentDescription = "Знайдене публічне фото",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxWidth().height(150.dp).clip(RoundedCornerShape(8.dp))
+                        )
+                        Text(
+                            "${index + 1}. Косинусна схожість: ${"%.3f".format(item.similarity)} · облич: ${item.faceCount}",
+                            color = MaterialTheme.colorScheme.primary,
+                            fontSize = 12.sp
+                        )
+                        Text(item.title, color = MaterialTheme.colorScheme.onSurface, fontSize = 11.sp, maxLines = 2)
+                        Text(item.pageUrl ?: item.imageUrl, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f), fontSize = 9.sp, maxLines = 2)
+                    }
+                }
+            }
+
+            Text("4. ПОРІВНЯННЯ ДВОХ ФОТО", color = MaterialTheme.colorScheme.primary, fontSize = 13.sp)
             Button(onClick = { comparisonPicker.launch(arrayOf("image/*")) }, enabled = !working, modifier = Modifier.fillMaxWidth()) { Text("ВИБРАТИ ДРУГЕ ФОТО") }
             if (comparisonBitmap != null || comparisonUri != null) {
                 AsyncImage(

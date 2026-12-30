@@ -25,8 +25,88 @@ object PublicImageSearch {
         val pageTitle: String,
         val source: String,
         val thumbnail: Bitmap?,
-        val faces: List<ScrfdDetection>
+        val faces: List<ScrfdDetection>,
+        val similarity: Double? = null,
+        val faceCount: Int = faces.size
     )
+
+    /**
+     * Downloads real reverse-image candidates and compares their face embeddings
+     * against the already-created reference embeddings on this Android device.
+     * Only candidates above [threshold] are returned.
+     */
+    suspend fun compareCandidates(
+        candidates: List<SearchResultItem>,
+        referenceEmbeddings: List<FloatArray>,
+        context: Context,
+        threshold: Double = 0.50,
+        maxCandidates: Int = 50
+    ): List<PublicSearchResult> = withContext(Dispatchers.IO) {
+        require(referenceEmbeddings.isNotEmpty()) { "На еталонному фото не знайдено біометричних векторів." }
+        require(threshold in -1.0..1.0) { "Некоректний поріг біометричної схожості." }
+        require(maxCandidates in 1..100) { "Кількість кандидатів має бути від 1 до 100." }
+
+        candidates.asSequence()
+            .filter { it.type == SearchResultType.PHOTO && it.url.startsWith("https://", ignoreCase = true) }
+            .distinctBy { it.url.lowercase() }
+            .take(maxCandidates)
+            .mapNotNull { candidate ->
+                var bitmap: Bitmap? = null
+                try {
+                    bitmap = downloadFaceBitmap(candidate.url)
+                    val analysis = LocalFaceAnalyzer.analyze(context.applicationContext, bitmap)
+                    if (analysis.faces.isEmpty()) {
+                        null
+                    } else {
+                        val best = referenceEmbeddings.maxOf { reference ->
+                            analysis.faces.maxOf { found ->
+                                LocalFaceAnalyzer.cosineSimilarity(reference, found.embedding)
+                            }
+                        }
+                        if (best < threshold) {
+                            null
+                        } else {
+                            val scale = minOf(1.0, 480.0 / maxOf(bitmap.width, bitmap.height))
+                            val preview = if (scale < 1.0) {
+                                Bitmap.createScaledBitmap(
+                                    bitmap,
+                                    (bitmap.width * scale).toInt().coerceAtLeast(1),
+                                    (bitmap.height * scale).toInt().coerceAtLeast(1),
+                                    true
+                                )
+                            } else {
+                                bitmap.copy(Bitmap.Config.RGB_565, false)
+                            }
+                            PublicSearchResult(
+                                url = candidate.url,
+                                pageUrl = candidate.snippet.orEmpty(),
+                                pageTitle = candidate.title,
+                                source = candidate.source,
+                                thumbnail = preview,
+                                faces = analysis.faces.map { face ->
+                                    ScrfdDetection(
+                                        face.x,
+                                        face.y,
+                                        face.x + face.width,
+                                        face.y + face.height,
+                                        face.confidence,
+                                        emptyList()
+                                    )
+                                },
+                                similarity = best,
+                                faceCount = analysis.faces.size
+                            )
+                        }
+                    }
+                } catch (_: Exception) {
+                    null
+                } finally {
+                    bitmap?.takeIf { !it.isRecycled }?.recycle()
+                }
+            }
+            .toList()
+            .sortedByDescending { it.similarity ?: Double.NEGATIVE_INFINITY }
+    }
 
     suspend fun searchAndAnalyze(query: String, context: Context): List<PublicSearchResult> {
         return withContext(Dispatchers.IO) {

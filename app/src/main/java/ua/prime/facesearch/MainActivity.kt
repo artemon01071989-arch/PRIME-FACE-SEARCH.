@@ -246,6 +246,7 @@ private fun PrimeFaceSearchApp() {
             Triple("home", "⌂", "ГОЛОВНА"),
             Triple("face", "◉", "ОБЛИЧЧЯ"),
             Triple("search", "⌕", "ПОШУК"),
+            Triple("public-photos", "▧", "ПУБЛІЧНІ ФОТО"),
             Triple("models", "✦", "МОДЕЛІ"),
             Triple("results", "▤", "ЗНАЙДЕНЕ"),
             Triple("gallery", "▣", "МОЇ ФАЙЛИ"),
@@ -307,6 +308,7 @@ private fun PrimeFaceSearchApp() {
         when (selectedSection) {
             "home" -> HomeSection()
             "face" -> FaceSearchScreen()
+            "public-photos" -> PublicPhotoSearchSection()
             "search" -> SearchSection(
                 query = searchQuery,
                 onQueryChange = { searchQuery = it },

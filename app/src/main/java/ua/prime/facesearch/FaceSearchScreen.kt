@@ -526,16 +526,36 @@ fun FaceSearchScreen() {
                 enabled = queryBitmap != null && serpApiKey.isNotBlank() && modelsReady && !working,
                 modifier = Modifier.fillMaxWidth()
             ) { Text(if (working) "ПЕРЕВІРКА ОБЛИЧ…" else "ШУКАТИ ОБЛИЧЧЯ В ІНТЕРНЕТІ") }
-            onlineScanReport?.let { report ->
+            Spacer(Modifier.height(12.dp))
+            Text("3. БІОМЕТРИЧНА ПЕРЕВІРКА", color = MaterialTheme.colorScheme.primary, fontSize = 14.sp)
+            Text(
+                "Окремий етап: RetinaFace знаходить обличчя в кожному доступному фото, ArcFace порівнює їх з еталоном і рахує косинусну схожість. Одяг і фон не враховуються.",
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f),
+                fontSize = 11.sp
+            )
+            if (onlineScanReport == null) {
                 Text(
-                    "БІОМЕТРИЧНА ПЕРЕВІРКА: ${report.candidatesReceived} результатів · ${report.photoCandidates} фото-кандидатів · ${report.candidatesScanned} завантажено й проаналізовано · ${report.candidatesWithFaces} з обличчями · ${report.candidatesWithoutFaces} без облич · ${report.belowThreshold} нижче порога · ${report.downloadFailures} помилок завантаження · ${report.analysisFailures} помилок аналізу · ${report.skippedPages} сторінок без фото",
+                    when {
+                        working -> status
+                        queryBitmap == null -> "Очікує еталонне фото."
+                        !modelsReady -> "Очікує готовності моделей RetinaFace / ArcFace."
+                        serpApiKey.isBlank() -> "Додайте ключ SerpApi та натисніть «ШУКАТИ ОБЛИЧЧЯ В ІНТЕРНЕТІ», щоб запустити перевірку."
+                        else -> "Готово до перевірки. Після пошуку тут з’являться кількість перевірених фото, виявлених облич і найвищий відсоток схожості."
+                    },
                     color = MaterialTheme.colorScheme.onSurface,
-                    fontSize = 10.sp
+                    fontSize = 11.sp
+                )
+            } else {
+                val report = onlineScanReport!!
+                Text(
+                    "Результати: ${report.candidatesReceived} кандидатів · ${report.photoCandidates} фото · ${report.candidatesScanned} завантажено й проаналізовано · ${report.candidatesWithFaces} з обличчями · ${report.candidatesWithoutFaces} без облич · ${report.belowThreshold} нижче порога · ${report.downloadFailures} помилок завантаження · ${report.analysisFailures} помилок аналізу · ${report.skippedPages} сторінок без фото.",
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontSize = 11.sp
                 )
                 Text(
-                    "Найвища косинусна схожість серед розпізнаних облич: ${report.bestSimilarity?.let { "${(it * 100).roundToInt()}%" } ?: "не обчислена"} · поріг підтвердження: 50%. Це технічна оцінка, не ймовірність особи.",
+                    "Найвища косинусна схожість серед розпізнаних облич: ${report.bestSimilarity?.let { "${(it * 100).roundToInt()}%" } ?: "не обчислена"} · поріг показу збігу: 50%. Це технічна оцінка, не ймовірність особи.",
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f),
-                    fontSize = 10.sp
+                    fontSize = 11.sp
                 )
             }
             if (onlineCandidates.isNotEmpty()) {

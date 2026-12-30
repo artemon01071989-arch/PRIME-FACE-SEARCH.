@@ -180,15 +180,20 @@ fun FaceSearchScreen() {
         status = "1/3 Аналіз еталонного обличчя…"
         scope.launch {
             try {
-                val queryEmbeddings = withContext(Dispatchers.IO) {
+                val referenceFace = withContext(Dispatchers.IO) {
                     val referenceAnalysis = LocalFaceAnalyzer.analyze(context.applicationContext, referenceBitmap)
                     check(referenceAnalysis.faces.isNotEmpty()) {
                         "RetinaFace не виявив обличчя на еталонному фото. Інтернет-пошук не запускався."
                     }
-                    referenceAnalysis.faces.map { it.embedding }
+                    // Use the largest detected face as the visual-search query crop;
+                    // retain all detected embeddings for local biometric comparison.
+                    val primaryFace = referenceAnalysis.faces.maxByOrNull { it.width * it.height }
+                        ?: error("Не вдалося вибрати основне обличчя.")
+                    primaryFace to referenceAnalysis.faces.map { it.embedding }
                 }
+                val queryEmbeddings = referenceFace.second
                 val candidates = withContext(Dispatchers.IO) {
-                    SerpApiClient.searchByImage(referenceBitmap, apiKey)
+                    SerpApiClient.searchByFace(referenceBitmap, referenceFace.first, apiKey)
                 }
                 onlineCandidates = candidates
                 check(candidates.isNotEmpty()) {

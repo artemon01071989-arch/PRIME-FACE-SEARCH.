@@ -132,7 +132,7 @@ class SearchAggregatorTest {
         val html = """
             <div class="mc_vtvc">
               <a href="https://www.youtube.com/watch?v=abc123" aria-label="Video about the subject">
-                <img alt="Video thumbnail" />
+                <img alt="Video thumbnail" src="https://images.example.org/video-thumb.jpg" />
               </a>
             </div>
         """.trimIndent()
@@ -140,6 +140,7 @@ class SearchAggregatorTest {
         assertEquals(1, results.size)
         assertEquals("https://www.youtube.com/watch?v=abc123", results.single().url)
         assertEquals(SearchResultType.VIDEO, results.single().type)
+        assertEquals("https://images.example.org/video-thumb.jpg", results.single().snippet)
     }
 
     @Test

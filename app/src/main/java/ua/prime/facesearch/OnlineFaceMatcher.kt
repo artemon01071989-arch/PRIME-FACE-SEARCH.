@@ -1,0 +1,188 @@
+package ua.prime.facesearch
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import java.io.ByteArrayOutputStream
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URL
+
+data class OnlineFaceMatch(
+    val result: SearchResultItem,
+    val similarity: Double,
+    val matchedFaceIndex: Int,
+    val detectedFaceCount: Int
+)
+
+data class OnlineFaceScanReport(
+    val matches: List<OnlineFaceMatch>,
+    val candidatesScanned: Int,
+    val candidatesWithFaces: Int,
+    val candidatesWithoutFaces: Int,
+    val downloadFailures: Int,
+    val skippedPages: Int
+)
+
+/**
+ * Downloads candidate image thumbnails from public search results, detects faces
+ * with the on-device RetinaFace pipeline, and compares ArcFace embeddings locally.
+ * Google Lens only discovers candidates; it never decides whether a face matches.
+ */
+object OnlineFaceMatcher {
+    private const val MAX_CANDIDATES = 50
+    private const val MAX_IMAGE_BYTES = 8 * 1024 * 1024
+    private const val MAX_IMAGE_DIMENSION = 4096
+    private const val ANALYSIS_MAX_DIMENSION = 1280
+    private const val DEFAULT_THRESHOLD = 0.50
+
+    fun scan(
+        context: Context,
+        candidates: List<SearchResultItem>,
+        queryEmbeddings: List<FloatArray>,
+        threshold: Double = DEFAULT_THRESHOLD,
+        maxCandidates: Int = MAX_CANDIDATES
+    ): OnlineFaceScanReport {
+        require(queryEmbeddings.isNotEmpty()) { "На еталонному фото не виявлено облич." }
+        require(threshold in 0.0..1.0) { "Поріг схожості має бути в діапазоні [0, 1]." }
+        require(maxCandidates > 0) { "Ліміт кандидатів має бути більшим за нуль." }
+
+        val photos = candidates.filter {
+            it.type == SearchResultType.PHOTO && it.url.startsWith("https://", ignoreCase = true)
+        }.take(maxCandidates)
+        val skippedPages = candidates.count { it.type != SearchResultType.PHOTO }
+        val matches = mutableListOf<OnlineFaceMatch>()
+        var scanned = 0
+        var withFaces = 0
+        var withoutFaces = 0
+        var failures = 0
+
+        for (candidate in photos) {
+            var bitmap: Bitmap? = null
+            try {
+                bitmap = downloadCandidateBitmap(candidate.url)
+                scanned++
+                val analysis = LocalFaceAnalyzer.analyze(context.applicationContext, bitmap)
+                if (analysis.faces.isEmpty()) {
+                    withoutFaces++
+                    continue
+                }
+                withFaces++
+                val best = bestMatch(queryEmbeddings, analysis.faces.map { it.embedding }) ?: continue
+                if (best.similarity >= threshold) {
+                    matches += OnlineFaceMatch(
+                        result = candidate,
+                        similarity = best.similarity,
+                        matchedFaceIndex = best.candidateFaceIndex,
+                        detectedFaceCount = analysis.faces.size
+                    )
+                }
+            } catch (_: OutOfMemoryError) {
+                failures++
+            } catch (_: Exception) {
+                failures++
+            } finally {
+                bitmap?.recycle()
+            }
+        }
+
+        return OnlineFaceScanReport(
+            matches = matches.sortedByDescending { it.similarity },
+            candidatesScanned = scanned,
+            candidatesWithFaces = withFaces,
+            candidatesWithoutFaces = withoutFaces,
+            downloadFailures = failures,
+            skippedPages = skippedPages
+        )
+    }
+
+    internal data class BestMatch(val similarity: Double, val candidateFaceIndex: Int)
+
+    internal fun bestMatch(
+        queryEmbeddings: List<FloatArray>,
+        candidateEmbeddings: List<FloatArray>
+    ): BestMatch? {
+        var best: BestMatch? = null
+        candidateEmbeddings.forEachIndexed { index, candidate ->
+            queryEmbeddings.forEach { query ->
+                if (query.size != candidate.size) return@forEach
+                val similarity = LocalFaceAnalyzer.cosineSimilarity(query, candidate)
+                if (best == null || similarity > best!!.similarity) {
+                    best = BestMatch(similarity, index + 1)
+                }
+            }
+        }
+        return best
+    }
+
+    private fun downloadCandidateBitmap(rawUrl: String): Bitmap {
+        var current = URL(rawUrl)
+        require(current.protocol.equals("https", ignoreCase = true) && current.host.isNotBlank() && current.userInfo == null) {
+            "Недозволене посилання на зображення."
+        }
+        var redirects = 0
+        val bytes = while (true) {
+            val connection = (current.openConnection() as HttpURLConnection).apply {
+                instanceFollowRedirects = false
+                connectTimeout = 12_000
+                readTimeout = 18_000
+                requestMethod = "GET"
+                setRequestProperty("User-Agent", "PRIME-FACE-SEARCH/1.0")
+                setRequestProperty("Accept", "image/avif,image/webp,image/apng,image/*,*/*;q=0.8")
+            }
+            try {
+                val code = connection.responseCode
+                if (code in 300..399) {
+                    val location = connection.getHeaderField("Location")
+                        ?: throw IOException("Посилання на фото перенаправляє без адреси.")
+                    if (++redirects > 4) throw IOException("Забагато перенаправлень для фото.")
+                    val next = URL(current, location)
+                    require(next.protocol.equals("https", ignoreCase = true) && next.userInfo == null) {
+                        "Перенаправлення на незахищене посилання відхилено."
+                    }
+                    current = next
+                    continue
+                }
+                if (code !in 200..299) throw IOException("Сервер зображення відповів HTTP $code.")
+                val contentType = connection.contentType.orEmpty().substringBefore(';').trim()
+                if (contentType.isNotBlank() && !contentType.startsWith("image/", ignoreCase = true)) {
+                    throw IOException("Результат не є файлом зображення.")
+                }
+                val output = ByteArrayOutputStream()
+                connection.inputStream.use { input ->
+                    val buffer = ByteArray(16 * 1024)
+                    var total = 0
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        total += count
+                        if (total > MAX_IMAGE_BYTES) throw IOException("Зображення перевищує ліміт 8 МБ.")
+                        output.write(buffer, 0, count)
+                    }
+                }
+                break output.toByteArray()
+            } finally {
+                connection.disconnect()
+            }
+        }
+
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        require(bounds.outWidth > 0 && bounds.outHeight > 0) { "Не вдалося декодувати мініатюру зображення." }
+        require(bounds.outWidth <= MAX_IMAGE_DIMENSION && bounds.outHeight <= MAX_IMAGE_DIMENSION) {
+            "Розмір зображення перевищує допустимі 4096 × 4096 пікселів."
+        }
+        var sample = 1
+        while (maxOf(bounds.outWidth / sample, bounds.outHeight / sample) > ANALYSIS_MAX_DIMENSION) sample *= 2
+        val bitmap = BitmapFactory.decodeByteArray(
+            bytes,
+            0,
+            bytes.size,
+            BitmapFactory.Options().apply {
+                inSampleSize = sample
+                inPreferredConfig = Bitmap.Config.ARGB_8888
+            }
+        )
+        return bitmap ?: throw IOException("Не вдалося декодувати мініатюру зображення.")
+    }
+}

@@ -156,7 +156,7 @@ object OnlineFaceMatcher {
                 }
                 val tags = Regex("<meta\\b[^>]*>", RegexOption.IGNORE_CASE).findAll(html)
                 for (tag in tags) {
-                    val attrs = Regex("""([\\w:-]+)\\s*=\\s*["']([^"']*)["']""")
+                    val attrs = Regex("""([\w:-]+)\s*=\s*["']([^"']*)["']""")
                         .findAll(tag.value)
                         .associate { it.groupValues[1].lowercase() to it.groupValues[2] }
                     val key = (attrs["property"] ?: attrs["name"] ?: "").lowercase()

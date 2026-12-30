@@ -59,4 +59,39 @@ class SerpApiClientTest {
         val error = runCatching { SerpApiClient.parseLensResponse(json) }.exceptionOrNull()
         assertTrue(error?.message?.contains("Invalid API key") == true)
     }
+    @Test
+    fun parsesExactMatchesWhenRequested() {
+        val json = """
+            {
+              "search_metadata": {"status": "Success"},
+              "exact_matches": [
+                {
+                  "title": "Exact portrait",
+                  "source": "Exact source",
+                  "link": "https://exact.example.com/person",
+                  "thumbnail": "https://images.exact.example.com/portrait.jpg"
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val results = SerpApiClient.parseLensResponse(json, "exact_matches")
+
+        assertEquals(1, results.size)
+        assertEquals("https://images.exact.example.com/portrait.jpg", results[0].url)
+        assertTrue(results[0].source.contains("exact_matches"))
+    }
+
+    @Test
+    fun doesNotTruncateLensResponseAtOneHundredItems() {
+        val entries = (1..125).joinToString(",") { index ->
+            """{"title":"Portrait $index","link":"https://example.com/$index","thumbnail":"https://images.example.com/$index.jpg"}"""
+        }
+        val json = """{"search_metadata":{"status":"Success"},"visual_matches":[$entries]}"""
+
+        val results = SerpApiClient.parseLensResponse(json)
+
+        assertEquals(125, results.size)
+    }
+
 }

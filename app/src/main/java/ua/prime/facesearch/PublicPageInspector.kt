@@ -187,7 +187,8 @@ object PublicPageInspector {
                 require(type in setOf("image/jpeg", "image/png", "image/webp", "video/mp4", "video/webm")) {
                     "Непідтримуваний тип медіафайлу: ${type.ifBlank { "невідомий" }}."
                 }
-                require(body.contentLength() in 0..MAX_MEDIA_DOWNLOAD_BYTES.toLong()) {
+                val declaredLength = body.contentLength()
+                require(declaredLength == -1L || declaredLength in 0..MAX_MEDIA_DOWNLOAD_BYTES.toLong()) {
                     "Медіафайл перевищує ліміт 15 МБ."
                 }
                 val output = ByteArrayOutputStream()

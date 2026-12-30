@@ -12,7 +12,9 @@ data class OnlineFaceMatch(
     val result: SearchResultItem,
     val similarity: Double,
     val matchedFaceIndex: Int,
-    val detectedFaceCount: Int
+    val detectedFaceCount: Int,
+    /** Best available source image URL, preferring the page's original image over a search thumbnail. */
+    val displayImageUrl: String
 )
 
 data class OnlineFaceScanReport(
@@ -63,10 +65,19 @@ object OnlineFaceMatcher {
                 // original image advertised by the public source page, then fall back
                 // to the Lens thumbnail if the page cannot expose one.
                 val originalUrl = candidate.snippet?.let(::resolveOriginalImageUrl)
-                bitmap = if (originalUrl != null && originalUrl != candidate.url) {
-                    try { downloadCandidateBitmap(originalUrl) }
-                    catch (_: Exception) { downloadCandidateBitmap(candidate.url) }
-                } else downloadCandidateBitmap(candidate.url)
+                val preferredImageUrl = originalUrl?.takeIf { it != candidate.url } ?: candidate.url
+                val actualImageUrl = if (preferredImageUrl != candidate.url) {
+                    try {
+                        bitmap = downloadCandidateBitmap(preferredImageUrl)
+                        preferredImageUrl
+                    } catch (_: Exception) {
+                        bitmap = downloadCandidateBitmap(candidate.url)
+                        candidate.url
+                    }
+                } else {
+                    bitmap = downloadCandidateBitmap(candidate.url)
+                    candidate.url
+                }
                 scanned++
                 val analysis = LocalFaceAnalyzer.analyze(context.applicationContext, bitmap)
                 if (analysis.faces.isEmpty()) {
@@ -81,7 +92,8 @@ object OnlineFaceMatcher {
                         result = candidate,
                         similarity = best.similarity,
                         matchedFaceIndex = best.candidateFaceIndex,
-                        detectedFaceCount = analysis.faces.size
+                        detectedFaceCount = analysis.faces.size,
+                        displayImageUrl = actualImageUrl
                     )
                 }
             } catch (_: OutOfMemoryError) {

@@ -544,7 +544,8 @@ fun FaceSearchScreen() {
             } else {
                 val report = onlineScanReport!!
                 Text(
-                    "Результати: ${report.candidatesReceived} кандидатів · ${report.photoCandidates} фото · ${report.candidatesScanned} завантажено й проаналізовано · ${report.candidatesWithFaces} з обличчями · ${report.candidatesWithoutFaces} без облич · ${report.belowThreshold} нижче порога · ${report.downloadFailures} помилок завантаження · ${report.analysisFailures} помилок аналізу · ${report.skippedPages} сторінок без фото.",
+                    "Результати: ${report.candidatesReceived} кандидатів · ${report.photoCandidates} фото · ${report.candidatesScanned} завантажено й проаналізовано · ${report.candidatesWithFaces} з обличчями · ${report.candidatesWithoutFaces} без облич · ${report.belowThreshold} нижче порога · ${report.downloadFailures} помилок завантаження · ${report.analysisFailures} помилок аналізу · ${report.skippedPages} сторінок без фото. " +
+                        report.downloadFailureReasons.firstOrNull()?.let { "Приклад помилки завантаження: $it" }.orEmpty(),
                     color = MaterialTheme.colorScheme.onSurface,
                     fontSize = 11.sp
                 )

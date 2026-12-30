@@ -9,25 +9,25 @@ class PaginatedResultsTest {
     private fun video(i: Int) = SearchResultItem("https://v.com/$i", "V$i", "Google", SearchResultType.VIDEO)
 
     @Test
-    fun firstPageHas20PhotosAnd10Videos() {
-        val photos = (1..50).map { photo(it) }
-        val videos = (1..25).map { video(it) }
+    fun firstPageHas100PhotosAnd50Videos() {
+        val photos = (1..150).map { photo(it) }
+        val videos = (1..75).map { video(it) }
         val paginator = ResultPaginator(photos, videos)
         val page = paginator.loadNextPage()
-        assertEquals(20, page.photos.size)
-        assertEquals(10, page.videos.size)
+        assertEquals(100, page.photos.size)
+        assertEquals(50, page.videos.size)
         assertTrue(page.hasMore)
     }
 
     @Test
     fun loadNextPageAddsMore() {
-        val photos = (1..50).map { photo(it) }
-        val videos = (1..25).map { video(it) }
+        val photos = (1..150).map { photo(it) }
+        val videos = (1..75).map { video(it) }
         val paginator = ResultPaginator(photos, videos)
         paginator.loadNextPage() // page 1
         val page2 = paginator.loadNextPage() // page 2
-        assertEquals(40, page2.photos.size)
-        assertEquals(20, page2.videos.size)
+        assertEquals(150, page2.photos.size)
+        assertEquals(75, page2.videos.size)
     }
 
     @Test
@@ -71,7 +71,7 @@ class PaginatedResultsTest {
         paginator.loadNextPage()
         paginator.reset()
         val page = paginator.loadNextPage()
-        assertEquals(20, page.photos.size)
-        assertEquals(10, page.videos.size)
+        assertEquals(100, page.photos.size)
+        assertEquals(50, page.videos.size)
     }
 }

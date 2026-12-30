@@ -163,10 +163,6 @@ fun FaceSearchScreen() {
             error = "Спочатку виберіть еталонне фото."
             return
         }
-        if (apiKey.isBlank()) {
-            error = "Введіть і збережіть приватний ключ SerpApi."
-            return
-        }
         if (!modelsReady) {
             error = "Моделі RetinaFace / ArcFace ще не готові."
             return

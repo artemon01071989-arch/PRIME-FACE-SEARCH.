@@ -2,7 +2,7 @@ package ua.prime.facesearch
 
 /**
  * Paginated result container for photos and videos.
- * Page 1: 20 photos + 10 videos. Subsequent pages: +20 photos +10 videos.
+ * Initial page: up to 100 photos + 50 videos; later pages append the same amounts.
  */
 data class PaginatedResult(
     val photos: List<SearchResultItem>,
@@ -18,14 +18,12 @@ data class PaginatedResult(
     val remainingVideos: Int get() = (totalVideos - videos.size).coerceAtLeast(0)
 }
 
-/**
- * Manages pagination state for search results.
- */
+/** Manages pagination state for search results. */
 class ResultPaginator(
     private val allPhotos: List<SearchResultItem>,
     private val allVideos: List<SearchResultItem>,
-    private val photoPageSize: Int = 20,
-    private val videoPageSize: Int = 10
+    private val photoPageSize: Int = 100,
+    private val videoPageSize: Int = 50
 ) {
     private var currentPhotoIndex = 0
     private var currentVideoIndex = 0
@@ -49,7 +47,10 @@ class ResultPaginator(
             videos = loadedVideos.toList(),
             totalPhotos = allPhotos.size,
             totalVideos = allVideos.size,
-            currentPage = (currentPhotoIndex / photoPageSize).coerceAtLeast(1),
+            currentPage = maxOf(
+                (currentPhotoIndex + photoPageSize - 1) / photoPageSize,
+                (currentVideoIndex + videoPageSize - 1) / videoPageSize
+            ).coerceAtLeast(1),
             hasMore = hasMore
         )
     }

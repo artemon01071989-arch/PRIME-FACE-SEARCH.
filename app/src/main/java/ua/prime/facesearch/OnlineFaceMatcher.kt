@@ -28,7 +28,8 @@ data class OnlineFaceScanReport(
     val analysisFailures: Int,
     val belowThreshold: Int,
     val skippedPages: Int,
-    val bestSimilarity: Double?
+    val bestSimilarity: Double?,
+    val downloadFailureReasons: List<String> = emptyList()
 )
 
 /**
@@ -63,6 +64,7 @@ object OnlineFaceMatcher {
         var analysisFailures = 0
         var belowThreshold = 0
         var bestSimilarity: Double? = null
+        val downloadFailureReasons = mutableListOf<String>()
 
         for (candidate in photos) {
             var bitmap: Bitmap? = null
@@ -110,10 +112,19 @@ object OnlineFaceMatcher {
                 } else {
                     belowThreshold++
                 }
-            } catch (_: OutOfMemoryError) {
-                if (downloadedSuccessfully) analysisFailures++ else downloadFailures++
-            } catch (_: Exception) {
-                if (downloadedSuccessfully) analysisFailures++ else downloadFailures++
+            } catch (e: OutOfMemoryError) {
+                if (downloadedSuccessfully) analysisFailures++ else {
+                    downloadFailures++
+                    if (downloadFailureReasons.size < 3) downloadFailureReasons += "Недостатньо пам’яті під час завантаження/декодування фото."
+                }
+            } catch (e: Exception) {
+                if (downloadedSuccessfully) analysisFailures++ else {
+                    downloadFailures++
+                    if (downloadFailureReasons.size < 3) {
+                        val reason = e.message?.replace(Regex("https?://\\S+"), "[посилання]")?.take(180)
+                        downloadFailureReasons += reason?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName
+                    }
+                }
             } finally {
                 bitmap?.recycle()
             }
@@ -130,7 +141,8 @@ object OnlineFaceMatcher {
             analysisFailures = analysisFailures,
             belowThreshold = belowThreshold,
             skippedPages = skippedPages,
-            bestSimilarity = bestSimilarity
+            bestSimilarity = bestSimilarity,
+            downloadFailureReasons = downloadFailureReasons
         )
     }
 
@@ -147,7 +159,8 @@ object OnlineFaceMatcher {
             report.photoCandidates == 0 ->
                 "Google Lens не надав фотографій для біометричної перевірки; отримано лише сторінки або порожній результат."
             report.candidatesScanned == 0 ->
-                "Жодне кандидатне фото не вдалося завантажити й проаналізувати. Це не означає, що збігів немає."
+                "Жодне кандидатне фото не вдалося завантажити й проаналізувати. Це не означає, що збігів немає." +
+                    report.downloadFailureReasons.firstOrNull()?.let { " Причина зразка помилки: $it" }.orEmpty()
             report.analysisFailures == report.candidatesScanned ->
                 "Фото завантажені, але аналіз усіх кандидатів завершився помилкою. Біометричний висновок неможливий."
             report.candidatesWithFaces == 0 ->

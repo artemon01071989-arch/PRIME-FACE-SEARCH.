@@ -8,6 +8,7 @@ on:
       - fix/ci-setup
       - fix/package-models-all-variants
       - fix/prime-face-search-clean-final
+      - feat/internet-biometric-search-wired
   pull_request:
     branches:
       - main

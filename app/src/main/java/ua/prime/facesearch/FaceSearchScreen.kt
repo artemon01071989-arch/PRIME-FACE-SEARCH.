@@ -191,8 +191,7 @@ fun FaceSearchScreen() {
                         context = context.applicationContext,
                         candidates = candidates,
                         queryEmbeddings = referenceAnalysis.faces.map { it.embedding },
-                        threshold = 0.50,
-                        maxCandidates = 50
+                        threshold = 0.50
                     )
                 }
                 onlineScanReport = report

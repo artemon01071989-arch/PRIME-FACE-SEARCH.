@@ -358,72 +358,43 @@ fun FaceSearchScreen() {
         working = true
         error = null
         internetMatches = emptyList()
-        status = "Підготовка еталона та передавання фото для зворотного пошуку Google Lens…"
+        status = "Створення еталонних векторів та зворотний пошук Google Lens…"
         scope.launch {
             try {
                 val referenceFaces = withContext(Dispatchers.IO) {
                     LocalFaceAnalyzer.analyze(context.applicationContext, reference).faces
                 }
                 require(referenceFaces.isNotEmpty()) { "На еталонному фото не знайдено обличчя." }
-                val candidates = withContext(Dispatchers.IO) {
-                    GoogleLensSearch.search(reference, apiKey)
+
+                // SearchAggregator performs reverse-image discovery; it does not
+                // create or compare face embeddings.
+                val (candidates, sourceStatus) = SearchAggregator.searchByImage(reference, apiKey)
+                if (candidates.isEmpty()) {
+                    throw IllegalStateException(sourceStatus.errorMessage ?: "Google Lens не повернув візуальних кандидатів.")
                 }
-                require(candidates.isNotEmpty()) { "Google Lens не повернув доступних візуальних збігів." }
-                status = "Google Lens повернув ${candidates.size} кандидатів. Перевіряю обличчя локально на телефоні…"
-                val matches = mutableListOf<InternetFaceMatch>()
-                var rejected = 0
-                var firstCandidateError: String? = null
-                val toCheck = candidates.take(50)
-                for ((index, candidate) in toCheck.withIndex()) {
-                    try {
-                        val match = withContext(Dispatchers.IO) {
-                            val bitmap = downloadFaceBitmap(candidate.url)
-                            try {
-                                val foundFaces = LocalFaceAnalyzer.analyze(context.applicationContext, bitmap).faces
-                                if (foundFaces.isEmpty()) null else {
-                                    val best = referenceFaces.maxOf { sourceFace ->
-                                        foundFaces.maxOf { foundFace ->
-                                            LocalFaceAnalyzer.cosineSimilarity(sourceFace.embedding, foundFace.embedding)
-                                        }
-                                    }
-                                    if (best < 0.50) null else {
-                                        val scale = minOf(1.0, 480.0 / maxOf(bitmap.width, bitmap.height))
-                                        val preview = if (scale < 1.0) {
-                                            Bitmap.createScaledBitmap(
-                                                bitmap,
-                                                (bitmap.width * scale).toInt().coerceAtLeast(1),
-                                                (bitmap.height * scale).toInt().coerceAtLeast(1),
-                                                true
-                                            )
-                                        } else {
-                                            bitmap.copy(Bitmap.Config.RGB_565, false)
-                                        }
-                                        InternetFaceMatch(
-                                            imageUrl = candidate.url,
-                                            pageUrl = candidate.snippet,
-                                            title = candidate.title,
-                                            preview = preview,
-                                            similarity = best,
-                                            faceCount = foundFaces.size
-                                        )
-                                    }
-                                }
-                            } finally {
-                                bitmap.recycle()
-                            }
-                        }
-                        if (match != null) matches.add(match) else rejected++
-                    } catch (e: Exception) {
-                        rejected++
-                        if (firstCandidateError == null) {
-                            firstCandidateError = "${e.javaClass.simpleName}: ${e.message ?: "без деталей"}"
-                        }
-                    }
-                    status = "Перевірено ${index + 1}/${toCheck.size} зображень · збігів вище порога: ${matches.size} · пропущено: $rejected"
+                status = "Google Lens повернув ${candidates.size} кандидатів. PublicImageSearch завантажує фото та порівнює AdaFace-вектори локально…"
+
+                // PublicImageSearch downloads candidate images, runs SCRFD/AdaFace
+                // on-device, and retains only candidates above the cosine threshold.
+                val verified = PublicImageSearch.compareCandidates(
+                    candidates = candidates,
+                    referenceEmbeddings = referenceFaces.map { it.embedding },
+                    context = context.applicationContext,
+                    threshold = 0.50,
+                    maxCandidates = 50
+                )
+                internetMatches = verified.mapNotNull { item ->
+                    val preview = item.thumbnail ?: return@mapNotNull null
+                    InternetFaceMatch(
+                        imageUrl = item.url,
+                        pageUrl = item.pageUrl.takeIf { it.startsWith("https://", ignoreCase = true) },
+                        title = item.pageTitle,
+                        preview = preview,
+                        similarity = item.similarity ?: 0.0,
+                        faceCount = item.faceCount
+                    )
                 }
-                internetMatches = matches.sortedByDescending { it.similarity }
-                status = "Зворотний пошук завершено: отримано ${candidates.size} кандидатів, перевірено ${toCheck.size}, знайдено ${matches.size} збігів із косинусною схожістю ≥ 0,50. Пропущено/недоступно: $rejected. Це не підтвердження особи й не повне сканування інтернету." +
-                    (firstCandidateError?.let { " Приклад помилки завантаження: $it." } ?: "")
+                status = "Зворотний пошук завершено: Google Lens повернув ${candidates.size} кандидатів; PublicImageSearch перевірив до ${minOf(candidates.size, 50)} зображень локально; знайдено ${internetMatches.size} результатів із косинусною схожістю ≥ 0,50. Це не підтвердження особи й не повне сканування інтернету."
             } catch (e: OutOfMemoryError) {
                 error = "Недостатньо пам’яті для перевірки інтернет-результатів. Спробуйте фото меншого розміру."
                 status = "Інтернет-пошук перервано."

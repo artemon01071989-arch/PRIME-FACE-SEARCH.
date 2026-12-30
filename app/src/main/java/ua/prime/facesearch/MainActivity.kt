@@ -692,34 +692,51 @@ private fun UnifiedResultsSection(
                     Spacer(modifier = Modifier.height(8.dp))
                     Text("Фото: ${page.displayedPhotoCount} / ${page.totalPhotos} | Відео: ${page.displayedVideoCount} / ${page.totalVideos}", color = MaterialTheme.colorScheme.primary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                     Spacer(modifier = Modifier.height(4.dp))
-                    // Photo items
+                    // Responsive three-column photo gallery; tap a tile to inspect the image.
                     Text("Фото:", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp, fontWeight = FontWeight.Medium)
-                    page.photos.forEach { item ->
+                    page.photos.chunked(3).forEach { photoRow ->
                         Row(
-                            modifier = Modifier.fillMaxWidth().clickable { selectedPhoto = item }.padding(vertical = 5.dp),
-                            horizontalArrangement = Arrangement.spacedBy(9.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            AsyncImage(
-                                model = item.url,
-                                contentDescription = item.title,
-                                modifier = Modifier.size(76.dp, 64.dp).clip(RoundedCornerShape(6.dp))
-                            )
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(item.title, color = MaterialTheme.colorScheme.onSurface, fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                Text(item.source, color = MaterialTheme.colorScheme.primary, fontSize = 9.sp)
-                                Text(item.url, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f), fontSize = 8.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            photoRow.forEach { item ->
+                                Column(
+                                    modifier = Modifier.weight(1f).clickable { selectedPhoto = item },
+                                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                                ) {
+                                    AsyncImage(
+                                        model = item.url,
+                                        contentDescription = item.title,
+                                        modifier = Modifier.fillMaxWidth().height(104.dp).clip(RoundedCornerShape(7.dp))
+                                    )
+                                    Text(item.title, color = MaterialTheme.colorScheme.onSurface, fontSize = 10.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                    Text(item.source, color = MaterialTheme.colorScheme.primary, fontSize = 9.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
                             }
+                            repeat(3 - photoRow.size) { Spacer(modifier = Modifier.weight(1f)) }
                         }
                     }
-                    // Video items
+                    // Video results are shown as tappable gallery tiles with a play marker.
                     Text("Відео:", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp, fontWeight = FontWeight.Medium)
-                    page.videos.forEach { item ->
-                        Column(
-                            modifier = Modifier.fillMaxWidth().clickable { onOpen(item.url) }.padding(vertical = 4.dp)
+                    page.videos.chunked(2).forEach { videoRow ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Text("▶ ${item.title} (${item.source})", color = MaterialTheme.colorScheme.onSurface, fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                            Text(item.url, color = MaterialTheme.colorScheme.primary, fontSize = 9.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            videoRow.forEach { item ->
+                                Column(
+                                    modifier = Modifier.weight(1f)
+                                        .clip(RoundedCornerShape(7.dp))
+                                        .background(MaterialTheme.colorScheme.surfaceVariant)
+                                        .clickable { onOpen(item.url) }
+                                        .padding(8.dp)
+                                ) {
+                                    Text("▶ ВІДЕО", color = MaterialTheme.colorScheme.primary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                    Text(item.title, color = MaterialTheme.colorScheme.onSurface, fontSize = 10.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                                    Text(item.source, color = MaterialTheme.colorScheme.primary, fontSize = 9.sp)
+                                }
+                            }
+                            repeat(2 - videoRow.size) { Spacer(modifier = Modifier.weight(1f)) }
                         }
                     }
                     val p = paginator

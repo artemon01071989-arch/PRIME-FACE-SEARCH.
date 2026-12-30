@@ -205,9 +205,9 @@ fun FaceSearchScreen() {
                 onlineScanReport = report
                 onlineFaceMatches = report.matches
                 status = if (report.matches.isEmpty()) {
-                    "Біометричних збігів не знайдено. Перевірено фото: ${report.candidatesScanned}; з обличчями: ${report.candidatesWithFaces}; без облич: ${report.candidatesWithoutFaces}; помилок завантаження: ${report.downloadFailures}. Порогова косинусна схожість — 0,50."
+                    "Біометричних збігів вище порога не знайдено. Отримано кандидатів: ${report.candidatesReceived}; фото: ${report.photoCandidates}; завантажено й перевірено: ${report.candidatesScanned}; з обличчями: ${report.candidatesWithFaces}; без облич: ${report.candidatesWithoutFaces}; нижче порога: ${report.belowThreshold}; помилки завантаження: ${report.downloadFailures}; помилки аналізу: ${report.analysisFailures}. Поріг: 50%."
                 } else {
-                    "Знайдено ${report.matches.size} кандидатів із біометричною схожістю вище порога. Перевірено фото: ${report.candidatesScanned}; з обличчями: ${report.candidatesWithFaces}. Переглянь джерела вручну."
+                    "Знайдено ${report.matches.size} кандидатів із біометричною схожістю від 50%. Отримано фото: ${report.photoCandidates}; перевірено: ${report.candidatesScanned}; з обличчями: ${report.candidatesWithFaces}; помилки завантаження: ${report.downloadFailures}; помилки аналізу: ${report.analysisFailures}. Переглянь джерела вручну."
                 }
             } catch (e: Exception) {
                 error = e.message ?: "Помилка біометричного інтернет-пошуку."
@@ -523,7 +523,7 @@ fun FaceSearchScreen() {
             ) { Text(if (working) "ПЕРЕВІРКА ОБЛИЧ…" else "ШУКАТИ ОБЛИЧЧЯ В ІНТЕРНЕТІ") }
             onlineScanReport?.let { report ->
                 Text(
-                    "БІОМЕТРИЧНА ПЕРЕВІРКА: ${report.candidatesScanned} фото перевірено · ${report.candidatesWithFaces} з обличчями · ${report.candidatesWithoutFaces} без облич · ${report.downloadFailures} помилок · ${report.skippedPages} сторінок без фото",
+                    "БІОМЕТРИЧНА ПЕРЕВІРКА: ${report.candidatesReceived} результатів · ${report.photoCandidates} фото-кандидатів · ${report.candidatesScanned} завантажено й проаналізовано · ${report.candidatesWithFaces} з обличчями · ${report.candidatesWithoutFaces} без облич · ${report.belowThreshold} нижче порога · ${report.downloadFailures} помилок завантаження · ${report.analysisFailures} помилок аналізу · ${report.skippedPages} сторінок без фото",
                     color = MaterialTheme.colorScheme.onSurface,
                     fontSize = 10.sp
                 )

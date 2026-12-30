@@ -644,7 +644,7 @@ fun FaceSearchScreen() {
     }
 }
 
-private fun downloadFaceBitmap(rawUrl: String): Bitmap {
+internal fun downloadFaceBitmap(rawUrl: String): Bitmap {
     var currentUrl = URL(rawUrl)
     require(currentUrl.protocol.equals("https", ignoreCase = true)) {
         "Для безпечного завантаження дозволені лише HTTPS-посилання."

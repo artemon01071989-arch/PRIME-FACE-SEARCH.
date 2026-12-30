@@ -14,9 +14,7 @@ data class OnlineFaceMatch(
     val matchedFaceIndex: Int,
     val detectedFaceCount: Int,
     /** Best available source image URL, preferring the page's original image over a search thumbnail. */
-    val displayImageUrl: String,
-    val embedding: FloatArray,
-    val faceQuality: Float
+    val displayImageUrl: String
 )
 
 data class OnlineFaceScanReport(
@@ -31,9 +29,7 @@ data class OnlineFaceScanReport(
     val belowThreshold: Int,
     val skippedPages: Int,
     val bestSimilarity: Double?,
-    val downloadFailureReasons: List<String> = emptyList(),
-    val analyzedCandidateUrls: List<String> = emptyList(),
-    val noFaceCandidateUrls: List<String> = emptyList()
+    val downloadFailureReasons: List<String> = emptyList()
 )
 
 /**
@@ -69,8 +65,6 @@ object OnlineFaceMatcher {
         var belowThreshold = 0
         var bestSimilarity: Double? = null
         val downloadFailureReasons = mutableListOf<String>()
-        val analyzedCandidateUrls = mutableListOf<String>()
-        val noFaceCandidateUrls = mutableListOf<String>()
 
         for (candidate in photos) {
             var bitmap: Bitmap? = null
@@ -96,9 +90,7 @@ object OnlineFaceMatcher {
                 downloadedSuccessfully = true
                 scanned++
                 val analysis = LocalFaceAnalyzer.analyze(context.applicationContext, bitmap)
-                analyzedCandidateUrls += candidate.url
                 if (analysis.faces.isEmpty()) {
-                    noFaceCandidateUrls += candidate.url
                     withoutFaces++
                     continue
                 }
@@ -115,9 +107,7 @@ object OnlineFaceMatcher {
                         similarity = best.similarity,
                         matchedFaceIndex = best.candidateFaceIndex,
                         detectedFaceCount = analysis.faces.size,
-                        displayImageUrl = actualImageUrl,
-                        embedding = analysis.faces[best.candidateFaceIndex - 1].embedding,
-                        faceQuality = analysis.faces[best.candidateFaceIndex - 1].confidence
+                        displayImageUrl = actualImageUrl
                     )
                 } else {
                     belowThreshold++
@@ -152,9 +142,7 @@ object OnlineFaceMatcher {
             belowThreshold = belowThreshold,
             skippedPages = skippedPages,
             bestSimilarity = bestSimilarity,
-            downloadFailureReasons = downloadFailureReasons,
-            analyzedCandidateUrls = analyzedCandidateUrls,
-            noFaceCandidateUrls = noFaceCandidateUrls
+            downloadFailureReasons = downloadFailureReasons
         )
     }
 

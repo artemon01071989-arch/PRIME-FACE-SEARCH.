@@ -103,9 +103,10 @@ object OnlineFaceMatcher {
         candidateEmbeddings: List<FloatArray>
     ): BestMatch? {
         var best: BestMatch? = null
-        candidateEmbeddings.forEachIndexed { index, candidate ->
-            queryEmbeddings.forEach { query ->
-                if (query.size != candidate.size) return@forEach
+        for (index in candidateEmbeddings.indices) {
+            val candidate = candidateEmbeddings[index]
+            for (query in queryEmbeddings) {
+                if (query.size != candidate.size) continue
                 val similarity = LocalFaceAnalyzer.cosineSimilarity(query, candidate)
                 if (best == null || similarity > best!!.similarity) {
                     best = BestMatch(similarity, index + 1)
@@ -121,7 +122,8 @@ object OnlineFaceMatcher {
             "Недозволене посилання на зображення."
         }
         var redirects = 0
-        val bytes = while (true) {
+        var downloaded: ByteArray? = null
+        while (downloaded == null) {
             val connection = (current.openConnection() as HttpURLConnection).apply {
                 instanceFollowRedirects = false
                 connectTimeout = 12_000
@@ -160,11 +162,12 @@ object OnlineFaceMatcher {
                         output.write(buffer, 0, count)
                     }
                 }
-                break output.toByteArray()
+                downloaded = output.toByteArray()
             } finally {
                 connection.disconnect()
             }
         }
+        val bytes = downloaded
 
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)

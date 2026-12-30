@@ -214,33 +214,33 @@ fun FaceSearchScreen() {
                     if (item.type == SearchResultType.PHOTO) item.snippet else item.url.takeIf { item.type == SearchResultType.PAGE }
                 }.filter { it?.startsWith("https://", true) == true }.filterNotNull().distinct().take(5)
                 val discoveredPageMedia = mutableListOf<SearchResultItem>()
-                if (indexReady) {
-                    status = "2/4 Аналіз публічних сторінок та наповнення індексу медіафайлів…"
-                    withContext(Dispatchers.IO) {
-                        for (pageUrl in seedPages) {
-                            // Inspect each real source page for public image/video URLs.
-                            // This discovers media only; it does not compare face embeddings.
-                            runCatching { PublicPageInspector.inspect(pageUrl) }
-                                .onSuccess { page ->
-                                    discoveredPageMedia += page.media.map { media ->
-                                        when (media.type) {
-                                            PublicMediaType.IMAGE -> SearchResultItem(
-                                                url = media.url,
-                                                title = media.title.ifBlank { page.title.ifBlank { "Публічне фото" } },
-                                                source = "PUBLIC PAGE",
-                                                type = SearchResultType.PHOTO,
-                                                snippet = page.finalUrl
-                                            )
-                                            PublicMediaType.VIDEO -> SearchResultItem(
-                                                url = media.url,
-                                                title = media.title.ifBlank { page.title.ifBlank { "Публічне відео" } },
-                                                source = "PUBLIC PAGE VIDEO",
-                                                type = SearchResultType.VIDEO,
-                                                snippet = media.thumbnailUrl
-                                            )
-                                        }
+                status = "2/4 Аналіз публічних сторінок та отримання медіафайлів…"
+                withContext(Dispatchers.IO) {
+                    for (pageUrl in seedPages) {
+                        // Page media discovery works independently of the optional index backend.
+                        // It discovers public media URLs only; it does not compare face embeddings.
+                        runCatching { PublicPageInspector.inspect(pageUrl) }
+                            .onSuccess { page ->
+                                discoveredPageMedia += page.media.map { media ->
+                                    when (media.type) {
+                                        PublicMediaType.IMAGE -> SearchResultItem(
+                                            url = media.url,
+                                            title = media.title.ifBlank { page.title.ifBlank { "Публічне фото" } },
+                                            source = "PUBLIC PAGE",
+                                            type = SearchResultType.PHOTO,
+                                            snippet = page.finalUrl
+                                        )
+                                        PublicMediaType.VIDEO -> SearchResultItem(
+                                            url = media.url,
+                                            title = media.title.ifBlank { page.title.ifBlank { "Публічне відео" } },
+                                            source = "PUBLIC PAGE VIDEO",
+                                            type = SearchResultType.VIDEO,
+                                            snippet = media.thumbnailUrl
+                                        )
                                     }
                                 }
+                            }
+                        if (indexReady) {
                             try {
                                 PublicFaceIndexClient.crawlPage(context.applicationContext, pageUrl)
                                 pagesQueued++
@@ -249,9 +249,8 @@ fun FaceSearchScreen() {
                             }
                         }
                     }
-                } else {
-                    pagesSkipped = seedPages.size
                 }
+                if (!indexReady) pagesSkipped = seedPages.size
                 status = "3/4 Отримання публічних фотографій…"
                 val indexedImages = if (indexReady) try {
                     withContext(Dispatchers.IO) {

@@ -23,6 +23,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -62,8 +63,8 @@ fun FaceSearchScreen() {
     var queryUri by remember { mutableStateOf<Uri?>(null) }
     var imageUrl by remember { mutableStateOf("") }
     var serpApiKey by remember { mutableStateOf(SerpApiKeyStore.load(context).orEmpty()) }
-    var onlineFaceMatches by remember { mutableStateOf<List<OnlineFaceMatch>>(emptyList()) }
-    var onlineScanReport by remember { mutableStateOf<OnlineFaceScanReport?>(null) }
+    var onlineCandidates by remember { mutableStateOf<List<SearchResultItem>>(emptyList()) }
+    var serpApiConsent by remember { mutableStateOf(false) }
     var queryBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var queryAnalysis by remember { mutableStateOf<LocalFaceAnalysis?>(null) }
     var comparisonUri by remember { mutableStateOf<Uri?>(null) }
@@ -128,8 +129,8 @@ fun FaceSearchScreen() {
             queryUri = uri
             queryAnalysis = null
             hits = emptyList()
-            onlineFaceMatches = emptyList()
-            onlineScanReport = null
+            onlineCandidates = emptyList()
+            
             comparisonReport = null
             exactImageDuplicate = false
             working = true
@@ -160,55 +161,23 @@ fun FaceSearchScreen() {
     fun runOnlineSearch() {
         val referenceBitmap = queryBitmap
         val apiKey = serpApiKey.trim()
-        if (referenceBitmap == null) {
-            error = "Спочатку виберіть еталонне фото."
-            return
-        }
-        if (apiKey.isBlank()) {
-            error = "Введіть і збережіть приватний ключ SerpApi."
-            return
-        }
-        if (!modelsReady) {
-            error = "Моделі RetinaFace / ArcFace ще не готові."
-            return
-        }
+        if (referenceBitmap == null) { error = "Спочатку виберіть еталонне фото."; return }
+        if (apiKey.isBlank()) { error = "Введіть і збережіть приватний ключ SerpApi."; return }
+        if (!serpApiConsent) { error = "Підтвердьте передачу вибраного фото до SerpApi."; return }
         if (working) return
         working = true
         error = null
-        onlineFaceMatches = emptyList()
-        onlineScanReport = null
-        status = "1/3 Аналіз еталонного обличчя…"
+        onlineCandidates = emptyList()
+        status = "Передавання фото до SerpApi та пошук публічних зображень…"
         scope.launch {
             try {
-                val report = withContext(Dispatchers.IO) {
-                    val referenceAnalysis = LocalFaceAnalyzer.analyze(context.applicationContext, referenceBitmap)
-                    check(referenceAnalysis.faces.isNotEmpty()) {
-                        "RetinaFace не виявив обличчя на еталонному фото. Інтернет-пошук не запускався."
-                    }
-                    val candidates = SerpApiClient.searchByImage(referenceBitmap, apiKey)
-                    check(candidates.isNotEmpty()) {
-                        "Пошуковий індекс не повернув кандидатних зображень. Біометрична перевірка не проводилася."
-                    }
-                    OnlineFaceMatcher.scan(
-                        context = context.applicationContext,
-                        candidates = candidates,
-                        queryEmbeddings = referenceAnalysis.faces.map { it.embedding },
-                        threshold = 0.50
-                    )
-                }
-                onlineScanReport = report
-                onlineFaceMatches = report.matches
-                status = if (report.matches.isEmpty()) {
-                    "Біометричних збігів не знайдено. Перевірено фото: ${report.candidatesScanned}; з обличчями: ${report.candidatesWithFaces}; без облич: ${report.candidatesWithoutFaces}; помилок завантаження: ${report.downloadFailures}. Порогова косинусна схожість — 0,50."
-                } else {
-                    "Знайдено ${report.matches.size} кандидатів із біометричною схожістю вище порога. Перевірено фото: ${report.candidatesScanned}; з обличчями: ${report.candidatesWithFaces}. Переглянь джерела вручну."
-                }
+                val candidates = withContext(Dispatchers.IO) { SerpApiClient.searchByImage(referenceBitmap, apiKey) }
+                onlineCandidates = candidates
+                status = if (candidates.isEmpty()) "Пошук завершено: сервіс не повернув результатів." else "Пошук завершено. Отримано результатів: ${candidates.size}. Особу не встановлюємо."
             } catch (e: Exception) {
-                error = e.message ?: "Помилка біометричного інтернет-пошуку."
+                error = e.message ?: "Помилка пошуку зображень через SerpApi."
                 status = "Інтернет-пошук не завершився."
-            } finally {
-                working = false
-            }
+            } finally { working = false }
         }
     }
 
@@ -228,8 +197,8 @@ fun FaceSearchScreen() {
         queryUri = null
         queryAnalysis = null
         hits = emptyList()
-        onlineFaceMatches = emptyList()
-            onlineScanReport = null
+        onlineCandidates = emptyList()
+            
         comparisonReport = null
         exactImageDuplicate = false
         status = "Завантаження фото за посиланням…"
@@ -575,52 +544,35 @@ fun FaceSearchScreen() {
                 ) { Text("ВИДАЛИТИ КЛЮЧ") }
             }
             Text(
-                "SerpApi / Google Lens знаходить лише кандидатні фото. Далі кожне фото завантажується, RetinaFace шукає обличчя, а ArcFace порівнює вектори на цьому телефоні. У галереї показуються тільки фото з косинусною схожістю від 0,50. Це алгоритмічний бал, не ймовірність особи. Еталонне фото передається SerpApi; сервіс може зберігати завантаження до 30 днів.",
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
-                fontSize = 10.sp
+                "Пошук через SerpApi / Google Lens передає вибране фото сторонньому сервісу. За умовами SerpApi завантаження може зберігатися до 30 днів. Результати відображаються без біометричного аналізу та встановлення особи.",
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f), fontSize = 10.sp
             )
-            Button(
-                onClick = { runOnlineSearch() },
-                enabled = queryBitmap != null && serpApiKey.isNotBlank() && modelsReady && !working,
-                modifier = Modifier.fillMaxWidth()
-            ) { Text(if (working) "ПЕРЕВІРКА ОБЛИЧ…" else "ШУКАТИ ОБЛИЧЧЯ В ІНТЕРНЕТІ") }
-            onlineScanReport?.let { report ->
-                Text(
-                    "БІОМЕТРИЧНА ПЕРЕВІРКА: ${report.candidatesScanned} фото · ${report.candidatesWithFaces} з обличчями · ${report.candidatesWithoutFaces} без облич · ${report.downloadFailures} помилок · ${report.skippedPages} сторінок без фото пропущено",
-                    color = MaterialTheme.colorScheme.onSurface,
-                    fontSize = 10.sp
-                )
+            Row(modifier = Modifier.fillMaxWidth().clickable { serpApiConsent = !serpApiConsent }, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Checkbox(checked = serpApiConsent, onCheckedChange = { serpApiConsent = it }, enabled = !working)
+                Text("Я погоджуюся передати вибране фото до SerpApi для пошуку зображень.", color = MaterialTheme.colorScheme.onSurface, fontSize = 11.sp, modifier = Modifier.weight(1f).padding(top = 10.dp))
             }
-            if (onlineFaceMatches.isNotEmpty()) {
-                Text("КАНДИДАТИ ЗІ ЗБІГОМ ОБЛИЧЧЯ: ${onlineFaceMatches.size}", color = MaterialTheme.colorScheme.primary, fontSize = 13.sp)
-                onlineFaceMatches.chunked(3).forEach { rowItems ->
+            Button(onClick = { runOnlineSearch() }, enabled = queryBitmap != null && serpApiKey.isNotBlank() && serpApiConsent && !working, modifier = Modifier.fillMaxWidth()) {
+                Text(if (working) "ПОШУК ЗОБРАЖЕНЬ…" else "ЗНАЙТИ ПУБЛІЧНІ ЗОБРАЖЕННЯ")
+            }
+            if (onlineCandidates.isNotEmpty()) {
+                Text("РЕЗУЛЬТАТИ ПОШУКУ: ${onlineCandidates.size}", color = MaterialTheme.colorScheme.primary, fontSize = 13.sp)
+                onlineCandidates.chunked(2).forEach { rowItems ->
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                        rowItems.forEach { match ->
-                            val item = match.result
-                            Column(
-                                modifier = Modifier.weight(1f).clickable {
-                                    val target = item.snippet ?: item.url
-                                    runCatching {
-                                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(target)))
-                                    }.onFailure { error = "Не вдалося відкрити джерело: ${it.message ?: "невідома помилка"}" }
+                        rowItems.forEach { item ->
+                            Card(modifier = Modifier.weight(1f).clickable {
+                                val target = item.snippet ?: item.url
+                                runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(target))) }
+                                    .onFailure { error = "Не вдалося відкрити джерело: ${it.message ?: "невідома помилка"}" }
+                            }, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+                                Column(modifier = Modifier.padding(8.dp)) {
+                                    if (item.type == SearchResultType.PHOTO) AsyncImage(model = item.url, contentDescription = item.title, modifier = Modifier.fillMaxWidth().height(112.dp).clip(RoundedCornerShape(7.dp)))
+                                    Text(item.title, color = MaterialTheme.colorScheme.onSurface, fontSize = 10.sp, maxLines = 3)
+                                    Text(item.source, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f), fontSize = 9.sp, maxLines = 2)
+                                    Text("ВІДКРИТИ ДЖЕРЕЛО", color = MaterialTheme.colorScheme.primary, fontSize = 9.sp)
                                 }
-                            ) {
-                                AsyncImage(
-                                    model = item.url,
-                                    contentDescription = item.title,
-                                    modifier = Modifier.fillMaxWidth().height(104.dp).clip(RoundedCornerShape(7.dp))
-                                )
-                                Text(item.title, color = MaterialTheme.colorScheme.onSurface, fontSize = 10.sp, maxLines = 2)
-                                Text(
-                                    "Обличчя #${match.matchedFaceIndex} · косинус ${(match.similarity * 100).roundToInt()}%",
-                                    color = MaterialTheme.colorScheme.primary,
-                                    fontSize = 9.sp,
-                                    maxLines = 2
-                                )
-                                Text(item.source, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f), fontSize = 9.sp, maxLines = 1)
                             }
                         }
-                        repeat(3 - rowItems.size) { Spacer(Modifier.weight(1f)) }
+                        if (rowItems.size == 1) Spacer(Modifier.weight(1f))
                     }
                 }
             }

@@ -14,10 +14,6 @@ import org.robolectric.RobolectricTestRunner
 
 @RunWith(RobolectricTestRunner::class)
 class ImageUtilsTest {
-    private val sourceColors = listOf(
-        Color.RED, Color.GREEN, Color.BLUE, Color.YELLOW
-    )
-
     @Test
     fun decodeAndRotate_appliesAllEightExifOrientations() {
         for (orientation in 1..8) {

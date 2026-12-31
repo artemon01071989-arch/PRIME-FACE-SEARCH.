@@ -3,6 +3,7 @@ package ua.prime.facesearch
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
+import androidx.core.util.AtomicFile
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
@@ -75,9 +76,11 @@ object EncryptedFaceEmbeddingStore {
 
     fun loadAll(context: Context): List<StoredFaceEmbedding> {
         val file = storeFile(context)
-        if (!file.isFile) return emptyList()
-        require(file.length() in 32L..(16L * 1024 * 1024)) { "Файл локальної бази має некоректний розмір." }
-        val envelope = file.readBytes()
+        val backup = File(file.parentFile, file.name + ".bak")
+        if (!file.isFile && !backup.isFile) return emptyList()
+        val atomicFile = AtomicFile(file)
+        val envelope = atomicFile.openRead().use { it.readBytes() }
+        require(envelope.size in 32..(16 * 1024 * 1024)) { "Файл локальної бази має некоректний розмір." }
         val input = DataInputStream(ByteArrayInputStream(envelope))
         require(input.readInt() == FILE_MAGIC) { "Невідомий формат локальної бази." }
         val formatVersion = input.readUnsignedByte()
@@ -228,12 +231,23 @@ object EncryptedFaceEmbeddingStore {
             bytes.toByteArray()
         }
 
-        val destination = storeFile(context)
-        val temporary = File(destination.parentFile, destination.name + ".tmp")
-        temporary.writeBytes(envelope)
-        if (!temporary.renameTo(destination)) {
-            destination.delete()
-            check(temporary.renameTo(destination)) { "Не вдалося атомарно зберегти зашифровану базу." }
+        val atomicFile = AtomicFile(storeFile(context))
+        var output: java.io.FileOutputStream? = null
+        try {
+            output = atomicFile.startWrite()
+            output.write(envelope)
+            output.flush()
+            atomicFile.finishWrite(output)
+            output = null
+        } catch (failure: Exception) {
+            if (output != null) {
+                try {
+                    atomicFile.failWrite(output)
+                } catch (cleanupFailure: Exception) {
+                    failure.addSuppressed(cleanupFailure)
+                }
+            }
+            throw failure
         }
     }
 

@@ -75,9 +75,16 @@ object SearchAggregator {
                             .header("User-Agent", "Mozilla/5.0 (Linux; Android 16) AppleWebKit/537.36 Chrome/131.0 Mobile Safari/537.36")
                             .header("Accept", "text/html,application/xhtml+xml")
                             .build()
-                        client.newCall(request).execute().use { response ->
+                        executeWithRetry(request).use { response ->
                             if (!response.isSuccessful) {
-                                throw IllegalStateException("HTTP ${response.code}")
+                                val detail = when (response.code) {
+                                    401, 403 -> "Доступ заборонено пошуковим сервісом (HTTP ${response.code})."
+                                    404 -> "Кінцева точка пошуку недоступна (HTTP 404)."
+                                    429 -> "Пошуковий сервіс обмежив частоту запитів (HTTP 429); повторіть пізніше."
+                                    in 500..599 -> "Пошуковий сервіс тимчасово недоступний (HTTP ${response.code})."
+                                    else -> "Пошуковий сервіс повернув HTTP ${response.code}."
+                                }
+                                throw IllegalStateException(detail)
                             }
                             val html = response.body?.string()
                                 ?: throw IllegalStateException("Порожня відповідь пошукової системи.")
@@ -118,6 +125,41 @@ object SearchAggregator {
         }
     }
 
+    /**
+     * Retries transient rate-limit and upstream failures. Retry-After is respected
+     * when supplied; waits are bounded so one unavailable provider cannot stall a search.
+     */
+    private fun executeWithRetry(request: Request): okhttp3.Response {
+        val retryableCodes = setOf(429, 500, 502, 503, 504)
+        for (attempt in 0..2) {
+            val response = client.newCall(request).execute()
+            if (response.isSuccessful || response.code !in retryableCodes || attempt == 2) return response
+            val waitMillis = retryAfterMillis(response.header("Retry-After")) ?: (750L shl attempt)
+            response.close()
+            try {
+                Thread.sleep(waitMillis.coerceIn(250L, 15_000L))
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+                throw java.io.IOException("Очікування повторного запиту перервано.")
+            }
+        }
+        throw java.io.IOException("Пошуковий сервіс не відповів після повторних спроб.")
+    }
+
+    internal fun retryAfterMillis(value: String?, nowMillis: Long = System.currentTimeMillis()): Long? {
+        val header = value?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        header.toLongOrNull()?.let { seconds ->
+            if (seconds <= 0L) return 0L
+            // Compare before multiplying to avoid Long overflow on malformed headers.
+            return if (seconds >= 15L) 15_000L else seconds * 1_000L
+        }
+        val date = runCatching {
+            java.text.SimpleDateFormat("EEE, dd MMM yyyy HH:mm:ss zzz", java.util.Locale.US)
+                .apply { isLenient = false }
+                .parse(header)
+        }.getOrNull() ?: return null
+        return (date.time - nowMillis).coerceAtLeast(0L).coerceAtMost(15_000L)
+    }
     fun buildUrl(source: SearchSource, query: String): String {
         val encoded = URLEncoder.encode(query.trim(), "UTF-8")
         return source.urlTemplate.replace("{query}", encoded)

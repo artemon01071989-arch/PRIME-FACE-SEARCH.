@@ -475,6 +475,54 @@ fun FaceSearchScreen() {
             }
             Text("Потрібне пряме посилання на файл JPG, PNG або WebP. Посилання на сторінку сайту чи Google Photos не є прямим файлом.", color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f), fontSize = 10.sp)
 
+            Spacer(Modifier.height(16.dp))
+            Text("ПОРІВНЯТИ ДВА ЛОКАЛЬНІ ФОТО", color = MaterialTheme.colorScheme.primary, fontSize = 14.sp)
+            Text(
+                "Оберіть друге фото. Обидва зображення аналізуються локально на телефоні; на екрані буде показано алгоритмічний бал схожості.",
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
+                fontSize = 11.sp
+            )
+            Button(
+                onClick = { comparisonPicker.launch(arrayOf("image/*")) },
+                enabled = !working,
+                modifier = Modifier.fillMaxWidth()
+            ) { Text("ВИБРАТИ ДРУГЕ ФОТО") }
+            comparisonBitmap?.let { bitmap ->
+                Image(
+                    bitmap = bitmap.asImageBitmap(),
+                    contentDescription = "Друге фото для локального порівняння",
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.size(160.dp).clip(RoundedCornerShape(8.dp))
+                )
+            }
+            Button(
+                onClick = { runComparison() },
+                enabled = queryBitmap != null && comparisonBitmap != null && modelsReady && !working,
+                modifier = Modifier.fillMaxWidth()
+            ) { Text(if (working) "ПОРІВНЯННЯ…" else "ПОРІВНЯТИ ОБЛИЧЧЯ") }
+            comparisonReport?.let { report ->
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "АЛГОРИТМІЧНА СХОЖІСТЬ: ${report.similarityPercent}%",
+                    color = MaterialTheme.colorScheme.primary,
+                    fontSize = 18.sp
+                )
+                Text(
+                    "Виявлено облич: фото 1 — ${report.faceCount1}; фото 2 — ${report.faceCount2}. Якість: ${report.qualityScore1}% / ${report.qualityScore2}%.",
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontSize = 11.sp
+                )
+                Text(
+                    "Оцінка надійності алгоритму: ${report.reliability}",
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontSize = 11.sp
+                )
+                Text(report.explanation, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f), fontSize = 10.sp)
+                report.warnings.forEach { warning ->
+                    Text("• $warning", color = MaterialTheme.colorScheme.error, fontSize = 10.sp)
+                }
+            }
+
             Spacer(Modifier.height(12.dp))
             Text("2. ПОШУК ЦЬОГО ФОТО В ІНТЕРНЕТІ", color = MaterialTheme.colorScheme.primary, fontSize = 13.sp)
             OutlinedTextField(

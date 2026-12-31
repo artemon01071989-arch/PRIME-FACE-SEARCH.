@@ -18,6 +18,11 @@ class ImageUtilsTest {
     fun decodeAndRotate_appliesAllEightExifOrientations() {
         for (orientation in 1..8) {
             val bytes = jpegWithExifOrientation(orientation)
+            val storedOrientation = ExifInterface(ByteArrayInputStream(bytes)).getAttributeInt(
+                ExifInterface.TAG_ORIENTATION,
+                ExifInterface.ORIENTATION_UNDEFINED
+            )
+            assertEquals("stored EXIF orientation", orientation, storedOrientation)
             val decoded = ImageUtils.decodeAndRotate(
                 openInputStream = { ByteArrayInputStream(bytes) },
                 maxDimension = 512
@@ -52,14 +57,13 @@ class ImageUtilsTest {
     }
 
     @Test
-    fun decodeAndRotate_rejectsInvalidDimensions() {
-        val invalidBytes = byteArrayOf()
+    fun decodeAndRotate_rejectsUnavailableInputStream() {
         try {
             ImageUtils.decodeAndRotate(
-                openInputStream = { ByteArrayInputStream(invalidBytes) },
+                openInputStream = { null },
                 maxDimension = 512
             )
-            throw AssertionError("Invalid image should not decode")
+            throw AssertionError("Unavailable image stream should not decode")
         } catch (expected: java.io.IOException) {
             assertTrue(expected.message.orEmpty().isNotBlank())
         }

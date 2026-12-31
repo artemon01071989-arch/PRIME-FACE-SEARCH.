@@ -70,6 +70,7 @@ fun FaceSearchScreen() {
     var comparisonBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var comparisonAnalysis by remember { mutableStateOf<LocalFaceAnalysis?>(null) }
     var comparisonReport by remember { mutableStateOf<FaceComparisonReport?>(null) }
+    var exactImageDuplicate by remember { mutableStateOf(false) }
 
     var indexedPhotos by remember { mutableStateOf<List<IndexedPhoto>>(emptyList()) }
     var restoringLibrary by remember { mutableStateOf(true) }
@@ -130,6 +131,7 @@ fun FaceSearchScreen() {
             onlineFaceMatches = emptyList()
             onlineScanReport = null
             comparisonReport = null
+            exactImageDuplicate = false
             working = true
             error = null
             status = "Завантаження вибраного фото…"
@@ -229,6 +231,7 @@ fun FaceSearchScreen() {
         onlineFaceMatches = emptyList()
             onlineScanReport = null
         comparisonReport = null
+        exactImageDuplicate = false
         status = "Завантаження фото за посиланням…"
         scope.launch {
             try {
@@ -263,6 +266,7 @@ fun FaceSearchScreen() {
             comparisonUri = uri
             comparisonAnalysis = null
             comparisonReport = null
+            exactImageDuplicate = false
             working = true
             error = null
             scope.launch {
@@ -405,7 +409,18 @@ fun FaceSearchScreen() {
         scope.launch {
             working = true
             error = null
+            exactImageDuplicate = false
             try {
+                val identicalPixels = withContext(Dispatchers.Default) {
+                    first.width == second.width && first.height == second.height && first.sameAs(second)
+                }
+                if (identicalPixels) {
+                    exactImageDuplicate = true
+                    comparisonAnalysis = null
+                    comparisonReport = null
+                    status = "Зображення ідентичні: однакові розміри та пікселі після декодування. Це точний збіг вмісту зображень, а не біометрична оцінка."
+                    return@launch
+                }
                 val pair = withContext(Dispatchers.IO) {
                     LocalFaceAnalyzer.analyze(context.applicationContext, first) to
                         LocalFaceAnalyzer.analyze(context.applicationContext, second)
@@ -500,6 +515,11 @@ fun FaceSearchScreen() {
                 enabled = queryBitmap != null && comparisonBitmap != null && modelsReady && !working,
                 modifier = Modifier.fillMaxWidth()
             ) { Text(if (working) "ПОРІВНЯННЯ…" else "ПОРІВНЯТИ ОБЛИЧЧЯ") }
+            if (exactImageDuplicate) {
+                Spacer(Modifier.height(8.dp))
+                Text("ТОЧНИЙ ЗБІГ ЗОБРАЖЕНЬ: 100%", color = MaterialTheme.colorScheme.primary, fontSize = 18.sp)
+                Text("Піксельний вміст і розміри двох декодованих зображень однакові. Біометричний алгоритм для цього висновку не використовувався.", color = MaterialTheme.colorScheme.onSurface, fontSize = 11.sp)
+            }
             comparisonReport?.let { report ->
                 Spacer(Modifier.height(8.dp))
                 Text(

@@ -80,6 +80,24 @@ class FaceSearchEngineTest {
     }
 
     @Test
+    fun rankAllShowsBelowCutoffCandidatesInDescendingOrder() {
+        val lib = PhotoLibrary()
+        lib.add(photo("close", floatArrayOf(0.8f, 0.6f)))
+        lib.add(photo("unrelated", floatArrayOf(0f, 1f)))
+
+        val ranked = FaceSearchEngine.rankAll(
+            lib,
+            listOf(floatArrayOf(1f, 0f)),
+            topK = 100
+        )
+
+        assertEquals(2, ranked.size)
+        assertEquals("close", ranked[0].photo.id)
+        assertEquals("unrelated", ranked[1].photo.id)
+        assertTrue(ranked[1].similarity < 0.50)
+    }
+
+    @Test
     fun searchAllDeduplicatesRepeatedMatches() {
         val lib = PhotoLibrary()
         lib.add(photo("a", floatArrayOf(1f, 0f)))

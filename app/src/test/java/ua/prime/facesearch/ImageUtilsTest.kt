@@ -5,6 +5,7 @@ import android.graphics.Color
 import androidx.exifinterface.media.ExifInterface
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
+import java.io.BufferedInputStream
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -23,6 +24,13 @@ class ImageUtilsTest {
                 ExifInterface.ORIENTATION_UNDEFINED
             )
             assertEquals("stored EXIF orientation", orientation, storedOrientation)
+            val bufferedOrientation = ExifInterface(
+                BufferedInputStream(ByteArrayInputStream(bytes))
+            ).getAttributeInt(
+                ExifInterface.TAG_ORIENTATION,
+                ExifInterface.ORIENTATION_UNDEFINED
+            )
+            assertEquals("buffered EXIF orientation", orientation, bufferedOrientation)
             val decoded = ImageUtils.decodeAndRotate(
                 openInputStream = { ByteArrayInputStream(bytes) },
                 maxDimension = 512

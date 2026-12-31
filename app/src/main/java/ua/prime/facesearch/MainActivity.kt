@@ -188,7 +188,7 @@ private fun PrimeFaceSearchApp() {
             isAnalyzing2 = true
             scope.launch {
                 try {
-                    val bitmap = withContext(Dispatchers.IO) { decodeSelectedBitmap(context.applicationContext, uri) }
+                    val bitmap = withContext(Dispatchers.IO) { ImageUtils.decodeAndRotate(context.applicationContext, uri, maxDimension = 1600) }
                     photo2Bitmap = bitmap
                 } catch (e: OutOfMemoryError) {
                     photo2Uri = null

@@ -161,6 +161,24 @@ class SearchAggregatorTest {
         assertTrue(url.contains("site%3Areddit.com"))
     }
     @Test
+    fun retryAfterParsesDeltaSecondsAndBoundsWait() {
+        assertEquals(2000L, SearchAggregator.retryAfterMillis("2", nowMillis = 0L))
+        assertEquals(0L, SearchAggregator.retryAfterMillis("-1", nowMillis = 0L))
+        assertEquals(15000L, SearchAggregator.retryAfterMillis("60", nowMillis = 0L))
+    }
+
+    @Test
+    fun retryAfterParsesHttpDate() {
+        val now = java.text.SimpleDateFormat("EEE, dd MMM yyyy HH:mm:ss zzz", java.util.Locale.US)
+            .parse("Wed, 21 Oct 2015 07:27:00 GMT")!!.time
+        assertEquals(5000L, SearchAggregator.retryAfterMillis("Wed, 21 Oct 2015 07:27:05 GMT", now))
+    }
+
+    @Test
+    fun retryAfterRejectsInvalidHeader() {
+        assertEquals(null, SearchAggregator.retryAfterMillis("not-a-date", nowMillis = 0L))
+    }
+    @Test
     fun socialDomainFilterAcceptsOnlyExactDomainAndSubdomains() {
         assertTrue(SearchAggregator.isFromDomain("https://reddit.com/r/example", "reddit.com"))
         assertTrue(SearchAggregator.isFromDomain("https://old.reddit.com/r/example", "reddit.com"))

@@ -162,7 +162,7 @@ private class RetinaFaceDetector(private val env: OrtEnvironment, model: File) :
     private val inputName = session.inputNames.first()
     private val inputSize = 640
     private val anchors = generateAnchors()
-    private val confidenceThreshold = 0.50f
+    private val confidenceThreshold = 0.40f
     private val nmsThreshold = 0.40f
 
     override fun close() = modelSession.close()

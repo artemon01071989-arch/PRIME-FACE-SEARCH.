@@ -41,6 +41,17 @@ class ImageUtilsTest {
     }
 
     @Test
+    fun decodeAndRotate_respectsMaximumDimension() {
+        val bytes = jpegWithExifOrientation(ExifInterface.ORIENTATION_NORMAL)
+        val decoded = ImageUtils.decodeAndRotate(
+            openInputStream = { ByteArrayInputStream(bytes) },
+            maxDimension = 32
+        )
+        assertEquals(32, decoded.width)
+        assertEquals(16, decoded.height)
+    }
+
+    @Test
     fun decodeAndRotate_rejectsInvalidDimensions() {
         val invalidBytes = byteArrayOf(1, 2, 3, 4)
         try {

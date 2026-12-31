@@ -53,7 +53,7 @@ class ImageUtilsTest {
 
     @Test
     fun decodeAndRotate_rejectsInvalidDimensions() {
-        val invalidBytes = byteArrayOf(1, 2, 3, 4)
+        val invalidBytes = byteArrayOf()
         try {
             ImageUtils.decodeAndRotate(
                 openInputStream = { ByteArrayInputStream(invalidBytes) },
@@ -110,8 +110,8 @@ class ImageUtilsTest {
 
     private fun assertColorNear(message: String, expected: Int, actual: Int) {
         val tolerance = 65
-        assertTrue("$message red channel", kotlin.math.abs(Color.red(expected) - Color.red(actual)) <= tolerance)
-        assertTrue("$message green channel", kotlin.math.abs(Color.green(expected) - Color.green(actual)) <= tolerance)
-        assertTrue("$message blue channel", kotlin.math.abs(Color.blue(expected) - Color.blue(actual)) <= tolerance)
+        assertTrue("$message red channel expected=${Color.red(expected)} actual=${Color.red(actual)}", kotlin.math.abs(Color.red(expected) - Color.red(actual)) <= tolerance)
+        assertTrue("$message green channel expected=${Color.green(expected)} actual=${Color.green(actual)}", kotlin.math.abs(Color.green(expected) - Color.green(actual)) <= tolerance)
+        assertTrue("$message blue channel expected=${Color.blue(expected)} actual=${Color.blue(actual)}", kotlin.math.abs(Color.blue(expected) - Color.blue(actual)) <= tolerance)
     }
 }

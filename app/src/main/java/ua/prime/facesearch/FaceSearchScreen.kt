@@ -366,16 +366,19 @@ fun FaceSearchScreen() {
                     status = "Обличчя виявлено (${analysis.faces.size}), але локальний індекс порожній. Спочатку додайте фото для пошуку."
                 } else {
                     val found = withContext(Dispatchers.Default) {
-                        FaceSearchEngine.searchAll(
+                        FaceSearchEngine.rankAll(
                             library,
                             analysis.faces.map { it.embedding },
-                            threshold = 0.50,
                             topK = 100
                         )
                     }
                     hits = found
-                    status = if (found.isEmpty()) "Облич на еталонному фото: ${analysis.faces.size}. Збігів із порогом 50% не знайдено."
-                    else "Облич на еталонному фото: ${analysis.faces.size}. Унікальних збігів: ${found.size}. Показано за спаданням схожості."
+                    val aboveProvisionalCutoff = found.count { it.similarity >= 0.50 }
+                    status = if (found.isEmpty()) {
+                        "У локальній бібліотеці немає сумісних індексованих векторів для ранжування."
+                    } else {
+                        "Облич на еталонному фото: ${analysis.faces.size}. Найближчих кандидатів у локальній бібліотеці: ${found.size}; вище попереднього порога 0,50: ${aboveProvisionalCutoff}. Поріг не відкалібрований; оцінка не підтверджує особу."
+                    }
                 }
             } catch (e: OutOfMemoryError) {
                 error = "Недостатньо пам’яті для аналізу. Закрийте інші програми та спробуйте фото меншого розміру."
@@ -560,7 +563,8 @@ fun FaceSearchScreen() {
 
             if (hits.isNotEmpty()) {
                 Spacer(Modifier.height(12.dp))
-                Text("РЕЗУЛЬТАТИ ЛОКАЛЬНОГО ПОШУКУ", color = MaterialTheme.colorScheme.primary, fontSize = 14.sp)
+                Text("НАЙБЛИЖЧІ КАНДИДАТИ З ЛОКАЛЬНОЇ ФОТОТЕКИ", color = MaterialTheme.colorScheme.primary, fontSize = 14.sp)
+                Text("Список ранжовано за косинусною схожістю. Значення нижче 0,50 — лише кандидати; сам бал не є ймовірністю або підтвердженням особи.", color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f), fontSize = 10.sp)
                 hits.forEachIndexed { index, hit ->
                     Row(
                         modifier = Modifier.fillMaxWidth()
@@ -582,7 +586,11 @@ fun FaceSearchScreen() {
                         AsyncImage(model = Uri.parse(hit.photo.uri), contentDescription = hit.photo.displayName, modifier = Modifier.size(64.dp).clip(RoundedCornerShape(6.dp)))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(hit.photo.displayName, color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp)
-                            Text("Обличчя #${hit.face.faceIndex} · Схожість ${(hit.similarity * 100).roundToInt().coerceIn(0, 100)}%", color = MaterialTheme.colorScheme.primary, fontSize = 12.sp)
+                            Text(
+                                "Обличчя #${hit.face.faceIndex} · косинус ${(hit.similarity * 100).roundToInt()}% · ${if (hit.similarity >= 0.50) "вище попереднього порога" else "нижче порога — кандидат"}",
+                                color = if (hit.similarity >= 0.50) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f),
+                                fontSize = 11.sp
+                            )
                             Text(hit.photo.uri, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f), fontSize = 9.sp, maxLines = 2)
                         }
                     }

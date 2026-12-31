@@ -2,6 +2,7 @@ package ua.prime.facesearch
 
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.graphics.Matrix
 import androidx.exifinterface.media.ExifInterface
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
@@ -79,6 +80,33 @@ class ImageUtilsTest {
             assertColorNear("direct EXIF 2 top-right", Color.RED, flipped.getPixel(96, 16))
             assertColorNear("direct EXIF 2 bottom-left", Color.YELLOW, flipped.getPixel(32, 48))
             assertColorNear("direct EXIF 2 bottom-right", Color.BLUE, flipped.getPixel(96, 48))
+        } finally {
+            flipped.recycle()
+            source.recycle()
+        }
+    }
+
+    @Test
+    fun androidBitmapCreateBitmap_appliesExplicitScaleAndTranslationForHorizontalFlip() {
+        val source = Bitmap.createBitmap(128, 64, Bitmap.Config.ARGB_8888)
+        for (y in 0 until 64) {
+            for (x in 0 until 128) {
+                source.setPixel(x, y, when {
+                    x < 64 && y < 32 -> Color.RED
+                    x >= 64 && y < 32 -> Color.GREEN
+                    x < 64 && y >= 32 -> Color.BLUE
+                    else -> Color.YELLOW
+                })
+            }
+        }
+        val matrix = Matrix().apply {
+            setScale(-1f, 1f)
+            postTranslate(128f, 0f)
+        }
+        val flipped = Bitmap.createBitmap(source, 0, 0, 128, 64, matrix, true)
+        try {
+            assertColorNear("scale/translate EXIF 2 top-left", Color.GREEN, flipped.getPixel(32, 16))
+            assertColorNear("scale/translate EXIF 2 top-right", Color.RED, flipped.getPixel(96, 16))
         } finally {
             flipped.recycle()
             source.recycle()

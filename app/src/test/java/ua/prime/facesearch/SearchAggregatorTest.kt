@@ -165,6 +165,7 @@ class SearchAggregatorTest {
         assertEquals(2000L, SearchAggregator.retryAfterMillis("2", nowMillis = 0L))
         assertEquals(0L, SearchAggregator.retryAfterMillis("-1", nowMillis = 0L))
         assertEquals(15000L, SearchAggregator.retryAfterMillis("60", nowMillis = 0L))
+        assertEquals(15000L, SearchAggregator.retryAfterMillis("9223372036854775807", nowMillis = 0L))
     }
 
     @Test

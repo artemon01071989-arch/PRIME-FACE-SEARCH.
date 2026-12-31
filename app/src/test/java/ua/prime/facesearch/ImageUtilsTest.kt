@@ -54,6 +54,38 @@ class ImageUtilsTest {
     }
 
     @Test
+    fun applyExifOrientation_flipsHorizontalPixelsIndependentlyOfJpegExif() {
+        val source = Bitmap.createBitmap(128, 64, Bitmap.Config.ARGB_8888)
+        for (y in 0 until 64) {
+            for (x in 0 until 128) {
+                val color = when {
+                    x < 64 && y < 32 -> Color.RED
+                    x >= 64 && y < 32 -> Color.GREEN
+                    x < 64 && y >= 32 -> Color.BLUE
+                    else -> Color.YELLOW
+                }
+                source.setPixel(x, y, color)
+            }
+        }
+
+        val flipped = ImageUtils.applyExifOrientation(
+            source,
+            ExifInterface.ORIENTATION_FLIP_HORIZONTAL
+        )
+        try {
+            assertEquals(128, flipped.width)
+            assertEquals(64, flipped.height)
+            assertColorNear("direct EXIF 2 top-left", Color.GREEN, flipped.getPixel(32, 16))
+            assertColorNear("direct EXIF 2 top-right", Color.RED, flipped.getPixel(96, 16))
+            assertColorNear("direct EXIF 2 bottom-left", Color.YELLOW, flipped.getPixel(32, 48))
+            assertColorNear("direct EXIF 2 bottom-right", Color.BLUE, flipped.getPixel(96, 48))
+        } finally {
+            flipped.recycle()
+            source.recycle()
+        }
+    }
+
+    @Test
     fun decodeAndRotate_respectsMaximumDimension() {
         val bytes = jpegWithExifOrientation(ExifInterface.ORIENTATION_NORMAL)
         val decoded = ImageUtils.decodeAndRotate(

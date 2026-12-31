@@ -149,7 +149,9 @@ object SearchAggregator {
     internal fun retryAfterMillis(value: String?, nowMillis: Long = System.currentTimeMillis()): Long? {
         val header = value?.trim()?.takeIf { it.isNotEmpty() } ?: return null
         header.toLongOrNull()?.let { seconds ->
-            return (seconds.coerceAtLeast(0L) * 1000L).coerceAtMost(15_000L)
+            if (seconds <= 0L) return 0L
+            // Compare before multiplying to avoid Long overflow on malformed headers.
+            return if (seconds >= 15L) 15_000L else seconds * 1_000L
         }
         val date = runCatching {
             java.text.SimpleDateFormat("EEE, dd MMM yyyy HH:mm:ss zzz", java.util.Locale.US)

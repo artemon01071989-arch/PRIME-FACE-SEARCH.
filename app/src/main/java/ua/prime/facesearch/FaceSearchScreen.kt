@@ -269,7 +269,7 @@ fun FaceSearchScreen() {
             error = null
             scope.launch {
                 try {
-                    comparisonBitmap = withContext(Dispatchers.IO) { decodeFaceBitmap(context, uri) }
+                    comparisonBitmap = withContext(Dispatchers.IO) { ImageUtils.decodeAndRotate(context, uri, maxDimension = 2048) }
                 } catch (e: Exception) {
                     comparisonUri = null
                     comparisonBitmap = null
@@ -297,7 +297,7 @@ fun FaceSearchScreen() {
                     for (uri in selectedUris) {
                         try {
                             val indexed = withContext(Dispatchers.IO) {
-                                val bitmap = decodeFaceBitmap(context, uri)
+                                val bitmap = ImageUtils.decodeAndRotate(context, uri, maxDimension = 2048)
                                 try {
                                     val result = LocalFaceAnalyzer.analyze(context.applicationContext, bitmap)
                                     IndexedPhoto(

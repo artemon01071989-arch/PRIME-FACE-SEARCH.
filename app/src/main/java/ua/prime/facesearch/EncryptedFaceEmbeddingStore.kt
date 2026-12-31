@@ -192,17 +192,9 @@ object EncryptedFaceEmbeddingStore {
     }
 
     fun deleteAll(context: Context) {
-        // Remove both the committed vault and any interrupted-write temporary file
-        // before deleting the key. Never report success if file deletion failed.
-        val files = listOf(
-            storeFile(context),
-            File(context.filesDir, "$FILE_NAME.tmp")
-        )
-        files.forEach { file ->
-            if (file.exists()) {
-                check(file.delete()) { "Не вдалося видалити файл локальної бази: ${file.name}." }
-            }
-        }
+        // AtomicFile.delete() removes both the committed vault and its backup.
+        // Delete the key only after the encrypted files have been removed successfully.
+        AtomicFile(storeFile(context)).delete()
 
         val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
         if (keyStore.containsAlias(KEY_ALIAS)) {

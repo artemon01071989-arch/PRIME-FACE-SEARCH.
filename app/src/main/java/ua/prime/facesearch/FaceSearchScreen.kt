@@ -50,7 +50,10 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 @Composable
-fun FaceSearchScreen() {
+fun FaceSearchScreen(
+    initialOnlineReport: OnlineFaceScanReport? = null,
+    onOnlineReportChanged: (OnlineFaceScanReport?) -> Unit = {}
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val library = remember { PhotoLibrary() }
@@ -62,8 +65,8 @@ fun FaceSearchScreen() {
     var queryUri by remember { mutableStateOf<Uri?>(null) }
     var imageUrl by remember { mutableStateOf("") }
     var serpApiKey by remember { mutableStateOf(SerpApiKeyStore.load(context).orEmpty()) }
-    var onlineFaceMatches by remember { mutableStateOf<List<OnlineFaceMatch>>(emptyList()) }
-    var onlineScanReport by remember { mutableStateOf<OnlineFaceScanReport?>(null) }
+    var onlineFaceMatches by remember { mutableStateOf(initialOnlineReport?.matches.orEmpty()) }
+    var onlineScanReport by remember { mutableStateOf(initialOnlineReport) }
     var queryBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var queryAnalysis by remember { mutableStateOf<LocalFaceAnalysis?>(null) }
     var comparisonUri by remember { mutableStateOf<Uri?>(null) }
@@ -77,6 +80,11 @@ fun FaceSearchScreen() {
     var working by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var status by remember { mutableStateOf("Оберіть еталонне фото та додайте фотографії для локального пошуку.") }
+
+    LaunchedEffect(initialOnlineReport) {
+        onlineScanReport = initialOnlineReport
+        onlineFaceMatches = initialOnlineReport?.matches.orEmpty()
+    }
 
     LaunchedEffect(Unit) {
         preparingModels = true
@@ -175,6 +183,7 @@ fun FaceSearchScreen() {
         error = null
         onlineFaceMatches = emptyList()
         onlineScanReport = null
+        onOnlineReportChanged(null)
         status = "1/3 Аналіз еталонного обличчя…"
         scope.launch {
             try {
@@ -196,6 +205,7 @@ fun FaceSearchScreen() {
                 }
                 onlineScanReport = report
                 onlineFaceMatches = report.matches
+                onOnlineReportChanged(report)
                 status = if (report.matches.isEmpty()) {
                     "Біометричних збігів не знайдено. Перевірено фото: ${report.candidatesScanned}; з обличчями: ${report.candidatesWithFaces}; без облич: ${report.candidatesWithoutFaces}; помилок завантаження: ${report.downloadFailures}. Порогова косинусна схожість — 0,50."
                 } else {
@@ -430,6 +440,16 @@ fun FaceSearchScreen() {
             Text("ЛОКАЛЬНИЙ ПОШУК ОБЛИЧ", color = MaterialTheme.colorScheme.primary, fontSize = 17.sp)
             Spacer(Modifier.height(6.dp))
             Text("Аналіз виконується на пристрої через ONNX Runtime RetinaFace + ArcFace. Фото не надсилаються на сервер.", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp)
+            Button(
+                onClick = { libraryPicker.launch(arrayOf("image/*")) },
+                enabled = modelsReady && !working && !restoringLibrary,
+                modifier = Modifier.fillMaxWidth()
+            ) { Text("ДОДАТИ ФОТО ДО ЛОКАЛЬНОГО ІНДЕКСУ") }
+            Text(
+                "У локальному індексі: ${indexedPhotos.size} фото · облич: ${indexedPhotos.sumOf { it.faceCount }}${if (restoringLibrary) " · відновлення…" else ""}",
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
+                fontSize = 11.sp
+            )
             Spacer(Modifier.height(10.dp))
             Text(if (preparingModels) "Підготовка моделей…" else modelMessage, color = if (modelsReady) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error, fontSize = 12.sp)
             if (!modelsReady && !preparingModels) {
@@ -520,37 +540,69 @@ fun FaceSearchScreen() {
                     fontSize = 10.sp
                 )
             }
-            if (onlineFaceMatches.isNotEmpty()) {
-                Text("КАНДИДАТИ ЗІ ЗБІГОМ ОБЛИЧЧЯ: ${onlineFaceMatches.size}", color = MaterialTheme.colorScheme.primary, fontSize = 13.sp)
-                onlineFaceMatches.chunked(3).forEach { rowItems ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                        rowItems.forEach { match ->
-                            val item = match.result
-                            Column(
-                                modifier = Modifier.weight(1f).clickable {
-                                    val target = item.snippet ?: item.url
-                                    runCatching {
-                                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(target)))
-                                    }.onFailure { error = "Не вдалося відкрити джерело: ${it.message ?: "невідома помилка"}" }
+            onlineScanReport?.let { report ->
+                if (report.candidates.isNotEmpty()) {
+                    val matchesByUrl = report.matches.associateBy { it.result.url }
+                    Text(
+                        "ЗНАЙДЕНІ ЗОБРАЖЕННЯ-КАНДИДАТИ: ${report.candidates.size}",
+                        color = MaterialTheme.colorScheme.primary,
+                        fontSize = 13.sp
+                    )
+                    report.candidates.take(60).chunked(3).forEach { rowItems ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                            rowItems.forEach { item ->
+                                val match = matchesByUrl[item.url]
+                                Column(
+                                    modifier = Modifier.weight(1f).clickable {
+                                        val target = item.snippet ?: item.url
+                                        runCatching {
+                                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(target)))
+                                        }.onFailure { error = "Не вдалося відкрити джерело: ${it.message ?: "невідома помилка"}" }
+                                    }
+                                ) {
+                                    AsyncImage(
+                                        model = item.url,
+                                        contentDescription = item.title,
+                                        modifier = Modifier.fillMaxWidth().height(104.dp).clip(RoundedCornerShape(7.dp))
+                                    )
+                                    Text(item.title, color = MaterialTheme.colorScheme.onSurface, fontSize = 10.sp, maxLines = 2)
+                                    if (match != null) {
+                                        Text(
+                                            "Алгоритмічна схожість: ${(match.similarity * 100).roundToInt()}%",
+                                            color = MaterialTheme.colorScheme.primary,
+                                            fontSize = 9.sp
+                                        )
+                                    } else {
+                                        Text(
+                                            "Кандидат пошуку · біометричний збіг не підтверджено",
+                                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
+                                            fontSize = 9.sp
+                                        )
+                                    }
+                                    Text(item.source, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f), fontSize = 9.sp, maxLines = 1)
                                 }
-                            ) {
-                                AsyncImage(
-                                    model = item.url,
-                                    contentDescription = item.title,
-                                    modifier = Modifier.fillMaxWidth().height(104.dp).clip(RoundedCornerShape(7.dp))
-                                )
-                                Text(item.title, color = MaterialTheme.colorScheme.onSurface, fontSize = 10.sp, maxLines = 2)
-                                Text(
-                                    "Обличчя #${match.matchedFaceIndex} · косинус ${(match.similarity * 100).roundToInt()}%",
-                                    color = MaterialTheme.colorScheme.primary,
-                                    fontSize = 9.sp,
-                                    maxLines = 2
-                                )
-                                Text(item.source, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f), fontSize = 9.sp, maxLines = 1)
                             }
+                            repeat(3 - rowItems.size) { Spacer(Modifier.weight(1f)) }
                         }
-                        repeat(3 - rowItems.size) { Spacer(Modifier.weight(1f)) }
                     }
+                    if (report.candidates.size > 60) {
+                        Text(
+                            "Показано перші 60 із ${report.candidates.size} кандидатів.",
+                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
+                            fontSize = 10.sp
+                        )
+                    }
+                    Text(
+                        "Біометричних збігів за встановленим порогом: ${report.matches.size}. Кандидати без збігу залишаються видимими для перегляду джерела.",
+                        color = MaterialTheme.colorScheme.onSurface,
+                        fontSize = 11.sp
+                    )
+                } else {
+                    Text(
+                        "Пошук не повернув прямих посилань на зображення. Сторінок без фото пропущено: ${report.skippedPages}.",
+                        color = MaterialTheme.colorScheme.onSurface,
+                        fontSize = 11.sp
+                    )
                 }
             }
 

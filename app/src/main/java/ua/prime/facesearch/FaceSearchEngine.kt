@@ -47,6 +47,53 @@ object FaceSearchEngine {
     }
 
     /**
+     * Rank every compatible face in the user's local photo library without
+     * treating a provisional threshold as a calibrated identity decision.
+     */
+    fun rank(
+        library: PhotoLibrary,
+        queryEmbedding: FloatArray,
+        topK: Int = 0
+    ): List<IndexedFaceSearchHit> {
+        require(queryEmbedding.isNotEmpty()) { "Еталонний вектор порожній." }
+        require(topK >= 0) { "Top-K не може бути від'ємним." }
+        val ranked = mutableListOf<IndexedFaceSearchHit>()
+        for (photo in library.indexedPhotos()) {
+            for (face in photo.faces) {
+                if (face.modelSha256 != FaceModelManager.getArcFaceSha256()) continue
+                if (face.embedding.size != queryEmbedding.size) continue
+                val similarity = LocalFaceAnalyzer.cosineSimilarity(queryEmbedding, face.embedding)
+                if (similarity.isFinite()) {
+                    ranked += IndexedFaceSearchHit(photo, face, similarity)
+                }
+            }
+        }
+        ranked.sortByDescending { it.similarity }
+        return if (topK > 0) ranked.take(topK) else ranked
+    }
+
+    /**
+     * Rank the closest compatible local-library faces for all reference faces.
+     * Results below the UI's provisional cutoff remain visible as candidates,
+     * not as confirmed matches.
+     */
+    fun rankAll(
+        library: PhotoLibrary,
+        queryEmbeddings: List<FloatArray>,
+        topK: Int = 100
+    ): List<IndexedFaceSearchHit> {
+        require(queryEmbeddings.isNotEmpty()) { "На еталонному фото не знайдено облич." }
+        require(topK in 1..500) { "Top-K має бути в діапазоні від 1 до 500." }
+        return queryEmbeddings
+            .flatMap { rank(library, it, topK = 0) }
+            .groupBy { it.photo.uri to it.face.faceIndex }
+            .values
+            .mapNotNull { matches -> matches.maxByOrNull { it.similarity } }
+            .sortedByDescending { it.similarity }
+            .take(topK)
+    }
+
+    /**
      * Search using every detected face in the reference image.
      * A library face is returned only once, even when multiple reference faces
      * produce a qualifying match.

@@ -2,7 +2,6 @@ package ua.prime.facesearch
 
 import android.content.Context
 import android.content.Intent
-import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -159,7 +158,7 @@ private fun PrimeFaceSearchApp() {
             isAnalyzing = true
             scope.launch {
                 try {
-                    val bitmap = withContext(Dispatchers.IO) { decodeSelectedBitmap(context.applicationContext, uri) }
+                    val bitmap = withContext(Dispatchers.IO) { ImageUtils.decodeAndRotate(context.applicationContext, uri, maxDimension = 1600) }
                     photoBitmap = bitmap
                 } catch (e: OutOfMemoryError) {
                     photoUri = null
@@ -448,26 +447,6 @@ private fun PrimeFaceSearchApp() {
     }
 }
 
-private fun decodeSelectedBitmap(context: Context, uri: Uri): android.graphics.Bitmap {
-    val resolver = context.contentResolver
-    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
-        ?: throw IllegalStateException("Не вдалося відкрити фото.")
-    require(bounds.outWidth > 0 && bounds.outHeight > 0) { "Вибраний файл не є коректним растровим зображенням." }
-
-    // Bound decoded memory on mid-range devices: never create a full-resolution bitmap.
-    val maxDimension = 1600
-    var sampleSize = 1
-    while (bounds.outWidth / sampleSize > maxDimension || bounds.outHeight / sampleSize > maxDimension) {
-        sampleSize *= 2
-    }
-    val options = BitmapFactory.Options().apply {
-        inSampleSize = sampleSize
-        inPreferredConfig = android.graphics.Bitmap.Config.RGB_565
-    }
-    return resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
-        ?: throw IllegalStateException("Не вдалося декодувати вибране фото.")
-}
 
 @Composable
 private fun HomeSection() {

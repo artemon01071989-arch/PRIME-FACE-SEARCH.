@@ -111,7 +111,11 @@ fun FaceSearchScreen() {
                 status = "Пропущено $incompatibleVectors векторів із несумісною версією моделі або SHA-256. Повторно проіндексуйте ці локальні фото."
             }
         } catch (e: Exception) {
-            error = "Не вдалося відновити зашифрований індекс: ${e.message ?: "невідома помилка"}"
+            error = if (e is javax.crypto.AEADBadTagException) {
+                "Порушена цілісність зашифрованого індексу (AES-GCM). Файл збережено без змін; автоматичне очищення або перезапис не виконуються."
+            } else {
+                "Не вдалося відновити зашифрований індекс: ${e.message ?: "невідома помилка"}"
+            }
         } finally {
             restoringLibrary = false
         }

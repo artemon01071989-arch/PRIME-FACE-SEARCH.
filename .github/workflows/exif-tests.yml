@@ -27,4 +27,9 @@ jobs:
       - name: Run unit tests only
         run: |
           chmod +x ./gradlew
+          set +e
           ./gradlew --no-daemon testDebugUnitTest --stacktrace
+          test_status=$?
+          echo "===== JUnit XML diagnostics ====="
+          find app/build/test-results/testDebugUnitTest -name '*.xml' -type f -print -exec cat {} \; || true
+          exit "$test_status"

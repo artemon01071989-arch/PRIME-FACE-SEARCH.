@@ -130,7 +130,7 @@ fun FaceSearchScreen() {
             queryAnalysis = null
             hits = emptyList()
             onlineCandidates = emptyList()
-            
+            serpApiConsent = false
             comparisonReport = null
             exactImageDuplicate = false
             working = true
@@ -198,7 +198,7 @@ fun FaceSearchScreen() {
         queryAnalysis = null
         hits = emptyList()
         onlineCandidates = emptyList()
-            
+        serpApiConsent = false
         comparisonReport = null
         exactImageDuplicate = false
         status = "Завантаження фото за посиланням…"
@@ -547,7 +547,7 @@ fun FaceSearchScreen() {
                 "Пошук через SerpApi / Google Lens передає вибране фото сторонньому сервісу. За умовами SerpApi завантаження може зберігатися до 30 днів. Результати відображаються без біометричного аналізу та встановлення особи.",
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f), fontSize = 10.sp
             )
-            Row(modifier = Modifier.fillMaxWidth().clickable { serpApiConsent = !serpApiConsent }, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Checkbox(checked = serpApiConsent, onCheckedChange = { serpApiConsent = it }, enabled = !working)
                 Text("Я погоджуюся передати вибране фото до SerpApi для пошуку зображень.", color = MaterialTheme.colorScheme.onSurface, fontSize = 11.sp, modifier = Modifier.weight(1f).padding(top = 10.dp))
             }

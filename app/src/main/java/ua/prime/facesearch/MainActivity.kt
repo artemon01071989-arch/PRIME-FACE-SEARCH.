@@ -141,6 +141,7 @@ private fun PrimeFaceSearchApp() {
     val galleryManager = remember { GalleryManager(context) }
     var galleryItems by remember { mutableStateOf(galleryManager.items) }
     var galleryError by remember { mutableStateOf<String?>(null) }
+    var faceSearchReport by remember { mutableStateOf<OnlineFaceScanReport?>(null) }
 
     // History state
     val searchHistory = remember { SearchHistory() }
@@ -306,7 +307,10 @@ private fun PrimeFaceSearchApp() {
 
         when (selectedSection) {
             "home" -> HomeSection()
-            "face" -> FaceSearchScreen()
+            "face" -> FaceSearchScreen(
+                initialOnlineReport = faceSearchReport,
+                onOnlineReportChanged = { faceSearchReport = it }
+            )
             "search" -> SearchSection(
                 query = searchQuery,
                 onQueryChange = { searchQuery = it },

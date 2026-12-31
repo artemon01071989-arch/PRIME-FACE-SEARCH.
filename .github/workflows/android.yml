@@ -6,6 +6,7 @@ on:
     branches:
       - main
       - fix/ci-setup
+      - 'fix/**'
   pull_request:
     branches:
       - main

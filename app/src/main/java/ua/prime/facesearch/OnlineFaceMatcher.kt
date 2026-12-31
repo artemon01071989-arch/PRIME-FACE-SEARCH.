@@ -16,6 +16,7 @@ data class OnlineFaceMatch(
 )
 
 data class OnlineFaceScanReport(
+    val candidates: List<SearchResultItem>,
     val matches: List<OnlineFaceMatch>,
     val candidatesScanned: Int,
     val candidatesWithFaces: Int,
@@ -84,6 +85,7 @@ object OnlineFaceMatcher {
         }
 
         return OnlineFaceScanReport(
+            candidates = photos,
             matches = matches.sortedByDescending { it.similarity },
             candidatesScanned = scanned,
             candidatesWithFaces = withFaces,

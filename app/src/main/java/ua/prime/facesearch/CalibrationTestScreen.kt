@@ -152,16 +152,15 @@ fun CalibrationTestScreen(
             message = "Для A/B-порівняння виберіть щонайменше 2 фото."
             return
         }
-        if (!FaceModelManager.status(context).ready) {
-            message = "Моделі RetinaFace / ArcFace не готові. Спочатку встановіть моделі."
-            return
-        }
         if (running) return
         running = true
-        message = "Виконується локальний A/B-тест. Не закривайте застосунок…"
+        message = "Перевіряємо моделі та виконуємо локальний A/B-тест. Не закривайте застосунок…"
         scope.launch {
             try {
                 val result = withContext(Dispatchers.IO) {
+                    check(FaceModelManager.status(context.applicationContext).ready) {
+                        "Моделі RetinaFace / ArcFace не готові. Спочатку встановіть моделі."
+                    }
                     val baseline = analyzeCalibrationSet(context.applicationContext, selectedUris, baselineConfig)
                     val candidate = analyzeCalibrationSet(context.applicationContext, selectedUris, candidateConfig)
                     CalibrationComparisonResult(
@@ -197,7 +196,7 @@ fun CalibrationTestScreen(
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("PRIME CALIBRATION LAB · A/B TEST", color = MaterialTheme.colorScheme.primary, fontSize = 17.sp)
             Text(
-                "Однаковий набір локальних фото аналізується двічі: спочатку з поточними параметрами, потім із чернеткою. Фото не завантажуються в інтернет.",
+                "Однаковий набір локальних фото аналізується двічі. Для осмисленої cosine similarity вибирайте фото тієї самої людини, бажано по одному обличчю на фото: порівнюється перше виявлене обличчя. Фото не завантажуються в інтернет.",
                 color = MaterialTheme.colorScheme.onSurface,
                 fontSize = 12.sp
             )

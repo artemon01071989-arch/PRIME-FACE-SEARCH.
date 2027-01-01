@@ -195,11 +195,16 @@ private fun PrimeFaceSearchApp() {
                             ?: throw IllegalStateException("Не вдалося відкрити JSON-файл.")
                     }
                     val imported = CalibrationConfig.fromJson(json)
+                    val profileChanged = calibrationConfig.embeddingProfileId() != imported.embeddingProfileId()
                     CalibrationConfig.save(context, imported)
                     LocalFaceAnalyzer.resetPipeline()
                     calibrationConfig = imported
                     calibrationDraft = imported
-                    calibrationMessage = "Конфігурацію перевірено та застосовано."
+                    calibrationMessage = if (profileChanged) {
+                        "Конфігурацію застосовано. Профіль розпізнавання змінився — старі індексовані embedding несумісні; потрібна переіндексація."
+                    } else {
+                        "Конфігурацію перевірено та застосовано."
+                    }
                 } catch (e: Exception) {
                     calibrationMessage = "Імпорт не виконано: ${e.message ?: "некоректний файл"}"
                 }
@@ -473,18 +478,28 @@ private fun PrimeFaceSearchApp() {
                 onConfigChange = { calibrationDraft = it },
                 onSave = {
                     runCatching {
+                        val profileChanged = calibrationConfig.embeddingProfileId() != calibrationDraft.embeddingProfileId()
                         CalibrationConfig.save(context, calibrationDraft)
                         LocalFaceAnalyzer.resetPipeline()
                         calibrationConfig = calibrationDraft
-                        calibrationMessage = "Параметри застосовано. ONNX-сесії буде перестворено під час наступного аналізу."
+                        calibrationMessage = if (profileChanged) {
+                            "Застосовано. Профіль embedding змінився — старий індекс не порівнюватиметься; потрібна переіндексація фото."
+                        } else {
+                            "Застосовано. ONNX-сесії буде перестворено під час наступного аналізу."
+                        }
                     }.onFailure { calibrationMessage = "Не вдалося застосувати: ${it.message}" }
                 },
                 onReset = {
+                    val profileChanged = calibrationConfig.embeddingProfileId() != CalibrationConfig().embeddingProfileId()
                     val defaults = CalibrationConfig.reset(context)
                     LocalFaceAnalyzer.resetPipeline()
                     calibrationConfig = defaults
                     calibrationDraft = defaults
-                    calibrationMessage = "Повернуто початкові параметри."
+                    calibrationMessage = if (profileChanged) {
+                        "Початкові параметри відновлено. Профіль повернувся до стандартного; потрібна переіндексація фото."
+                    } else {
+                        "Повернуто початкові параметри."
+                    }
                 },
                 onImport = { calibrationPicker.launch(arrayOf("application/json", "text/json", "*/*")) },
                 onExport = {

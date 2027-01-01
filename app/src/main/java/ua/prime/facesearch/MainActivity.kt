@@ -488,11 +488,8 @@ private fun PrimeFaceSearchApp() {
                 },
                 onImport = { calibrationPicker.launch(arrayOf("application/json", "text/json", "*/*")) },
                 onExport = {
-                    val sendIntent = Intent(Intent.ACTION_SEND).apply {
-                        type = "application/json"
-                        putExtra(Intent.EXTRA_SUBJECT, "PRIME FACE SEARCH calibration")
-                        putExtra(Intent.EXTRA_TEXT, calibrationDraft.toJson())
-                    }
+                    val file = DiagnosticExporter.exportToFile(context, calibrationDraft.toJson(), "prime_calibration.json")
+                    val sendIntent = DiagnosticExporter.createShareIntent(context, file)
                     context.startActivity(Intent.createChooser(sendIntent, "Експортувати конфігурацію"))
                 }
             )

@@ -2,6 +2,7 @@ package ua.prime.facesearch
 
 import android.content.Context
 import org.json.JSONObject
+import java.security.MessageDigest
 
 /**
  * User-adjustable inference settings. Defaults preserve the currently shipped pipeline.
@@ -33,6 +34,38 @@ data class CalibrationConfig(
             "Наразі реалізовано лише перевірене 5-точкове similarity-вирівнювання."
         }
         return this
+    }
+
+    /**
+     * Fingerprint of settings that can change the produced embedding or selected face.
+     * The shipped default profile intentionally retains the original model SHA so existing
+     * default-profile indexes remain compatible. Similarity threshold is excluded.
+     */
+    fun embeddingProfileId(): String {
+        val default = CalibrationConfig()
+        val sameEmbeddingProfile =
+            retinaConfidenceThreshold == default.retinaConfidenceThreshold &&
+            arcFaceColorSpace == default.arcFaceColorSpace &&
+            arcFaceNormalizationDivisor == default.arcFaceNormalizationDivisor &&
+            executionProvider == default.executionProvider &&
+            nmsThreshold == default.nmsThreshold &&
+            preNmsTopK == default.preNmsTopK &&
+            maxFaces == default.maxFaces &&
+            alignmentMode == default.alignmentMode
+        if (sameEmbeddingProfile) return FaceModelManager.getArcFaceSha256()
+        val profile = listOf(
+            FaceModelManager.getArcFaceSha256(),
+            retinaConfidenceThreshold.toString(),
+            arcFaceColorSpace,
+            arcFaceNormalizationDivisor.toString(),
+            executionProvider,
+            nmsThreshold.toString(),
+            preNmsTopK.toString(),
+            maxFaces.toString(),
+            alignmentMode
+        ).joinToString("|")
+        val digest = MessageDigest.getInstance("SHA-256").digest(profile.toByteArray(Charsets.UTF_8))
+        return digest.joinToString("") { "%02x".format(it) }
     }
 
     fun toJson(): String = JSONObject().apply {

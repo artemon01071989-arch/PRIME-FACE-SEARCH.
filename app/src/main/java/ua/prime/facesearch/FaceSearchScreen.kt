@@ -381,7 +381,7 @@ fun FaceSearchScreen() {
                     status = if (found.isEmpty()) {
                         "У локальній бібліотеці немає сумісних індексованих векторів для ранжування."
                     } else {
-                        "Облич на еталонному фото: ${analysis.faces.size}. Найближчих кандидатів у локальній бібліотеці: ${found.size}; вище попереднього порога 0,50: ${aboveProvisionalCutoff}. Поріг не відкалібрований; оцінка не підтверджує особу."
+                        "Облич на еталонному фото: ${analysis.faces.size}. Найближчих кандидатів у локальній бібліотеці: ${found.size}; вище поточного порога ${"%.2f".format(CalibrationConfig.load(context.applicationContext).similarityThreshold)}: ${aboveProvisionalCutoff}. Поріг не відкалібрований; оцінка не підтверджує особу."
                     }
                 }
             } catch (e: OutOfMemoryError) {

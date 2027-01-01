@@ -193,13 +193,13 @@ fun FaceSearchScreen() {
                         context = context.applicationContext,
                         candidates = candidates,
                         queryEmbeddings = referenceAnalysis.faces.map { it.embedding },
-                        threshold = CalibrationConfig.load(context.applicationContext).similarityThreshold
+                        threshold = CalibrationConfig.load(context.applicationContext).similarityThreshold.toDouble()
                     )
                 }
                 onlineScanReport = report
                 onlineFaceMatches = report.matches
                 status = if (report.matches.isEmpty()) {
-                    "Біометричних збігів не знайдено. Перевірено фото: ${report.candidatesScanned}; з обличчями: ${report.candidatesWithFaces}; без облич: ${report.candidatesWithoutFaces}; помилок завантаження: ${report.downloadFailures}. Порогова косинусна схожість — 0,50."
+                    "Біометричних збігів не знайдено. Перевірено фото: ${report.candidatesScanned}; з обличчями: ${report.candidatesWithFaces}; без облич: ${report.candidatesWithoutFaces}; помилок завантаження: ${report.downloadFailures}. Порогова косинусна схожість — ${"%.2f".format(CalibrationConfig.load(context.applicationContext).similarityThreshold)}."
                 } else {
                     "Знайдено ${report.matches.size} кандидатів із біометричною схожістю вище порога. Перевірено фото: ${report.candidatesScanned}; з обличчями: ${report.candidatesWithFaces}. Переглянь джерела вручну."
                 }

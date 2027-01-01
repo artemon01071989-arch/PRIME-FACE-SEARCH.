@@ -36,6 +36,23 @@ class CalibrationConfigTest {
     }
 
     @Test
+    fun defaultEmbeddingProfileKeepsOriginalModelFingerprint() {
+        assertEquals(FaceModelManager.getArcFaceSha256(), CalibrationConfig().embeddingProfileId())
+    }
+
+    @Test
+    fun similarityThresholdDoesNotInvalidateExistingEmbeddings() {
+        val changedDecisionThreshold = CalibrationConfig(similarityThreshold = 0.72f)
+        assertEquals(CalibrationConfig().embeddingProfileId(), changedDecisionThreshold.embeddingProfileId())
+    }
+
+    @Test
+    fun preprocessingChangeCreatesDifferentEmbeddingProfile() {
+        val changedPreprocessing = CalibrationConfig(arcFaceColorSpace = "BGR")
+        assertEquals(false, CalibrationConfig().embeddingProfileId() == changedPreprocessing.embeddingProfileId())
+    }
+
+    @Test
     fun rejectsUnsupportedAlignmentMode() {
         val invalid = CalibrationConfig(alignmentMode = "ALTERNATE")
         assertThrows(IllegalArgumentException::class.java) { invalid.validate() }

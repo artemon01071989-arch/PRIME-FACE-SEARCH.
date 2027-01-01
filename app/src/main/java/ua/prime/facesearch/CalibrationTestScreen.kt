@@ -65,7 +65,7 @@ private object CalibrationHistoryStore {
         val raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY, "[]") ?: "[]"
         return runCatching {
             val array = JSONArray(raw)
-            (0 until array.length()).map { index -> fromJson(array.getJSONObject(index)) }.reversed()
+            (0 until array.length()).map { index -> fromJson(array.getJSONObject(index)) }
         }.getOrDefault(emptyList())
     }
 

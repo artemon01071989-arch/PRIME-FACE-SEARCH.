@@ -29,7 +29,8 @@ data class RetinaFaceDetection(
 /** One on-device inference pipeline: RetinaFace detection -> 5-point alignment -> ArcFace embedding. */
 class FacePipeline private constructor(
     private val detector: RetinaFaceDetector,
-    private val recognizer: ArcFaceRecognizer
+    private val recognizer: ArcFaceRecognizer,
+    private val config: CalibrationConfig
 ) : AutoCloseable {
     override fun close() {
         try {
@@ -55,7 +56,7 @@ class FacePipeline private constructor(
                 height = detection.y2 - detection.y1,
                 confidence = detection.confidence,
                 embedding = embedding,
-                modelSha256 = FaceModelManager.getArcFaceSha256()
+                modelSha256 = config.embeddingProfileId()
             )
         }
         return LocalFaceAnalysis(source.width, source.height, faces)
@@ -82,7 +83,7 @@ class FacePipeline private constructor(
             val env = OrtEnvironment.getEnvironment()
             val detector = RetinaFaceDetector(env, detectorFile, config)
             return try {
-                FacePipeline(detector, ArcFaceRecognizer(env, recognizerFile, config))
+                FacePipeline(detector, ArcFaceRecognizer(env, recognizerFile, config), config)
             } catch (error: Exception) {
                 detector.close()
                 throw error

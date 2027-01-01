@@ -657,7 +657,7 @@ fun FaceSearchScreen() {
                             Text(hit.photo.displayName, color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp)
                             Text(
                                 "Обличчя #${hit.face.faceIndex} · косинус ${(hit.similarity * 100).roundToInt()}% · ${if (hit.similarity >= CalibrationConfig.load(context.applicationContext).similarityThreshold) "вище попереднього порога" else "нижче порога — кандидат"}",
-                                color = if (hit.similarity >= 0.50) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f),
+                                color = if (hit.similarity >= CalibrationConfig.load(context.applicationContext).similarityThreshold) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f),
                                 fontSize = 11.sp
                             )
                             Text(hit.photo.uri, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f), fontSize = 9.sp, maxLines = 2)

@@ -33,6 +33,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.Slider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -137,6 +138,11 @@ private fun PrimeFaceSearchApp() {
     var diagnosticReport by remember { mutableStateOf<String?>(null) }
     var isExporting by remember { mutableStateOf(false) }
 
+    // Calibration Lab keeps an editable draft separate from the currently applied settings.
+    var calibrationConfig by remember { mutableStateOf(CalibrationConfig.load(context)) }
+    var calibrationDraft by remember { mutableStateOf(calibrationConfig) }
+    var calibrationMessage by remember { mutableStateOf<String?>(null) }
+
     // Gallery state
     val galleryManager = remember { GalleryManager(context) }
     var galleryItems by remember { mutableStateOf(galleryManager.items) }
@@ -177,6 +183,30 @@ private fun PrimeFaceSearchApp() {
     }
 
     // Second photo picker
+
+    val calibrationPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            scope.launch {
+                try {
+                    val json = withContext(Dispatchers.IO) {
+                        context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                            ?: throw IllegalStateException("Не вдалося відкрити JSON-файл.")
+                    }
+                    val imported = CalibrationConfig.fromJson(json)
+                    CalibrationConfig.save(context, imported)
+                    LocalFaceAnalyzer.resetPipeline()
+                    calibrationConfig = imported
+                    calibrationDraft = imported
+                    calibrationMessage = "Конфігурацію перевірено та застосовано."
+                } catch (e: Exception) {
+                    calibrationMessage = "Імпорт не виконано: ${e.message ?: "некоректний файл"}"
+                }
+            }
+        }
+    }
+
     val photoPicker2 = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
     ) { uri: Uri? ->
@@ -247,6 +277,7 @@ private fun PrimeFaceSearchApp() {
             Triple("face", "◉", "ОБЛИЧЧЯ"),
             Triple("search", "⌕", "ПОШУК"),
             Triple("models", "✦", "МОДЕЛІ"),
+            Triple("calibration", "⚖", "КАЛІБРУВАННЯ"),
             Triple("results", "▤", "ЗНАЙДЕНЕ"),
             Triple("gallery", "▣", "МОЇ ФАЙЛИ"),
             Triple("diagnostics", "⌁", "ДІАГНОСТИКА"),
@@ -414,6 +445,35 @@ private fun PrimeFaceSearchApp() {
                 onRemove = { id -> galleryManager.remove(id); galleryItems = galleryManager.refresh() }
             )
             "diagnostics" -> DiagnosticsSectionFull(
+            "calibration" -> CalibrationSectionFull(
+                config = calibrationDraft,
+                message = calibrationMessage,
+                onConfigChange = { calibrationDraft = it },
+                onSave = {
+                    runCatching {
+                        CalibrationConfig.save(context, calibrationDraft)
+                        LocalFaceAnalyzer.resetPipeline()
+                        calibrationConfig = calibrationDraft
+                        calibrationMessage = "Параметри застосовано. ONNX-сесії буде перестворено під час наступного аналізу."
+                    }.onFailure { calibrationMessage = "Не вдалося застосувати: ${it.message}" }
+                },
+                onReset = {
+                    val defaults = CalibrationConfig.reset(context)
+                    LocalFaceAnalyzer.resetPipeline()
+                    calibrationConfig = defaults
+                    calibrationDraft = defaults
+                    calibrationMessage = "Повернуто початкові параметри."
+                },
+                onImport = { calibrationPicker.launch(arrayOf("application/json", "text/json", "*/*")) },
+                onExport = {
+                    val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                        type = "application/json"
+                        putExtra(Intent.EXTRA_SUBJECT, "PRIME FACE SEARCH calibration")
+                        putExtra(Intent.EXTRA_TEXT, calibrationDraft.toJson())
+                    }
+                    context.startActivity(Intent.createChooser(sendIntent, "Експортувати конфігурацію"))
+                }
+            )
                 context = context,
                 device = deviceDiag,
                 app = appDiag,
@@ -938,6 +998,97 @@ private fun SettingsSection(
                 Text(if (notificationsEnabled) "●" else "○", color = MaterialTheme.colorScheme.primary, fontSize = 16.sp, modifier = Modifier.padding(end = 8.dp))
                 Text(if (notificationsEnabled) "Увімкнено" else "Вимкнено", color = MaterialTheme.colorScheme.onSurface, fontSize = 14.sp)
             }
+        }
+    }
+}
+
+
+@Composable
+private fun CalibrationSectionFull(
+    config: CalibrationConfig,
+    message: String?,
+    onConfigChange: (CalibrationConfig) -> Unit,
+    onSave: () -> Unit,
+    onReset: () -> Unit,
+    onImport: () -> Unit,
+    onExport: () -> Unit
+) {
+    Card(
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        shape = RoundedCornerShape(12.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("PRIME CALIBRATION LAB", color = MaterialTheme.colorScheme.primary, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+            Text("Зміни параметри, збережи їх і повтори аналіз без перевстановлення APK.", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp)
+
+            Text("RetinaFace confidence: ${"%.2f".format(config.retinaConfidenceThreshold)}")
+            Slider(
+                value = config.retinaConfidenceThreshold,
+                onValueChange = { onConfigChange(config.copy(retinaConfidenceThreshold = it)) },
+                valueRange = 0.01f..0.99f,
+                steps = 97
+            )
+
+            Text("ArcFace similarity threshold: ${"%.2f".format(config.similarityThreshold)}")
+            Slider(
+                value = config.similarityThreshold,
+                onValueChange = { onConfigChange(config.copy(similarityThreshold = it)) },
+                valueRange = 0.0f..1.0f,
+                steps = 99
+            )
+
+            Text("NMS threshold: ${"%.2f".format(config.nmsThreshold)}")
+            Slider(
+                value = config.nmsThreshold,
+                onValueChange = { onConfigChange(config.copy(nmsThreshold = it)) },
+                valueRange = 0.05f..0.95f,
+                steps = 89
+            )
+
+            Text("Pre-NMS candidates: ${config.preNmsTopK}")
+            Slider(
+                value = config.preNmsTopK.toFloat(),
+                onValueChange = { onConfigChange(config.copy(preNmsTopK = it.toInt().coerceIn(100, 10000))) },
+                valueRange = 100f..10000f,
+                steps = 98
+            )
+
+            Text("Maximum detected faces: ${config.maxFaces}")
+            Slider(
+                value = config.maxFaces.toFloat(),
+                onValueChange = { onConfigChange(config.copy(maxFaces = it.toInt().coerceIn(1, 500))) },
+                valueRange = 1f..500f,
+                steps = 48
+            )
+
+            Text("ArcFace color space: ${config.arcFaceColorSpace}")
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = { onConfigChange(config.copy(arcFaceColorSpace = "RGB")) }) { Text("RGB") }
+                Button(onClick = { onConfigChange(config.copy(arcFaceColorSpace = "BGR")) }) { Text("BGR") }
+            }
+
+            Text("Normalization divisor: ${config.arcFaceNormalizationDivisor}")
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = { onConfigChange(config.copy(arcFaceNormalizationDivisor = 127.5f)) }) { Text("127.5") }
+                Button(onClick = { onConfigChange(config.copy(arcFaceNormalizationDivisor = 128.0f)) }) { Text("128") }
+            }
+
+            Text("ONNX execution provider: ${config.executionProvider}")
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = { onConfigChange(config.copy(executionProvider = "AUTO")) }) { Text("NNAPI → CPU") }
+                Button(onClick = { onConfigChange(config.copy(executionProvider = "CPU")) }) { Text("CPU") }
+            }
+
+            Text("Alignment: 5-point similarity (перевірений режим; альтернативні алгоритми ще не реалізовані).", color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f), fontSize = 11.sp)
+
+            Button(onClick = onSave, modifier = Modifier.fillMaxWidth()) { Text("ЗБЕРЕГТИ Й ЗАСТОСУВАТИ") }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = onReset, modifier = Modifier.weight(1f)) { Text("СКИНУТИ") }
+                Button(onClick = onImport, modifier = Modifier.weight(1f)) { Text("ІМПОРТ JSON") }
+                Button(onClick = onExport, modifier = Modifier.weight(1f)) { Text("ЕКСПОРТ JSON") }
+            }
+            message?.let { Text(it, color = MaterialTheme.colorScheme.primary, fontSize = 12.sp) }
         }
     }
 }

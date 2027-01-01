@@ -27,14 +27,15 @@ object FaceSearchEngine {
         library: PhotoLibrary,
         queryEmbedding: FloatArray,
         threshold: Double = 0.5,
-        topK: Int = 0
+        topK: Int = 0,
+        expectedModelSha256: String = FaceModelManager.getArcFaceSha256()
     ): List<IndexedFaceSearchHit> {
         require(threshold in 0.0..1.0) { "Поріг має бути в діапазоні [0, 1]." }
         val hits = mutableListOf<IndexedFaceSearchHit>()
         for (photo in library.indexedPhotos()) {
             for (face in photo.faces) {
                 // Never compare vectors produced by a different ONNX model file.
-                if (face.modelSha256 != FaceModelManager.getArcFaceSha256()) continue
+                if (face.modelSha256 != expectedModelSha256) continue
                 if (face.embedding.size != queryEmbedding.size) continue
                 val sim = LocalFaceAnalyzer.cosineSimilarity(queryEmbedding, face.embedding)
                 if (sim >= threshold) {
@@ -53,14 +54,15 @@ object FaceSearchEngine {
     fun rank(
         library: PhotoLibrary,
         queryEmbedding: FloatArray,
-        topK: Int = 0
+        topK: Int = 0,
+        expectedModelSha256: String = FaceModelManager.getArcFaceSha256()
     ): List<IndexedFaceSearchHit> {
         require(queryEmbedding.isNotEmpty()) { "Еталонний вектор порожній." }
         require(topK >= 0) { "Top-K не може бути від'ємним." }
         val ranked = mutableListOf<IndexedFaceSearchHit>()
         for (photo in library.indexedPhotos()) {
             for (face in photo.faces) {
-                if (face.modelSha256 != FaceModelManager.getArcFaceSha256()) continue
+                if (face.modelSha256 != expectedModelSha256) continue
                 if (face.embedding.size != queryEmbedding.size) continue
                 val similarity = LocalFaceAnalyzer.cosineSimilarity(queryEmbedding, face.embedding)
                 if (similarity.isFinite()) {
@@ -80,12 +82,13 @@ object FaceSearchEngine {
     fun rankAll(
         library: PhotoLibrary,
         queryEmbeddings: List<FloatArray>,
-        topK: Int = 100
+        topK: Int = 100,
+        expectedModelSha256: String = FaceModelManager.getArcFaceSha256()
     ): List<IndexedFaceSearchHit> {
         require(queryEmbeddings.isNotEmpty()) { "На еталонному фото не знайдено облич." }
         require(topK in 1..500) { "Top-K має бути в діапазоні від 1 до 500." }
         return queryEmbeddings
-            .flatMap { rank(library, it, topK = 0) }
+            .flatMap { rank(library, it, topK = 0, expectedModelSha256 = expectedModelSha256) }
             .groupBy { it.photo.uri to it.face.faceIndex }
             .values
             .mapNotNull { matches -> matches.maxByOrNull { it.similarity } }
@@ -102,12 +105,13 @@ object FaceSearchEngine {
         library: PhotoLibrary,
         queryEmbeddings: List<FloatArray>,
         threshold: Double = 0.5,
-        topK: Int = 100
+        topK: Int = 100,
+        expectedModelSha256: String = FaceModelManager.getArcFaceSha256()
     ): List<IndexedFaceSearchHit> {
         require(queryEmbeddings.isNotEmpty()) { "На еталонному фото не знайдено облич." }
         require(topK in 1..500) { "Top-K має бути в діапазоні від 1 до 500." }
         return queryEmbeddings
-            .flatMap { search(library, it, threshold, topK = 0) }
+            .flatMap { search(library, it, threshold, topK = 0, expectedModelSha256 = expectedModelSha256) }
             .groupBy { it.photo.uri to it.face.faceIndex }
             .values
             .mapNotNull { matches -> matches.maxByOrNull { it.similarity } }
@@ -127,7 +131,8 @@ object FaceSearchEngine {
      */
     fun findDuplicates(
         library: PhotoLibrary,
-        duplicateThreshold: Double = 0.95
+        duplicateThreshold: Double = 0.95,
+        expectedModelSha256: String = FaceModelManager.getArcFaceSha256()
     ): List<Pair<IndexedPhoto, IndexedPhoto>> {
         val indexed = library.indexedPhotos()
         val pairs = mutableListOf<Pair<IndexedPhoto, IndexedPhoto>>()
@@ -138,8 +143,8 @@ object FaceSearchEngine {
                 var isDup = false
                 for (fa in a.faces) {
                     for (fb in b.faces) {
-                        if (fa.modelSha256 != FaceModelManager.getArcFaceSha256() ||
-                            fb.modelSha256 != FaceModelManager.getArcFaceSha256()) continue
+                        if (fa.modelSha256 != expectedModelSha256 ||
+                            fb.modelSha256 != expectedModelSha256) continue
                         if (fa.embedding.size != fb.embedding.size) continue
                         if (LocalFaceAnalyzer.cosineSimilarity(fa.embedding, fb.embedding) >= duplicateThreshold) {
                             isDup = true

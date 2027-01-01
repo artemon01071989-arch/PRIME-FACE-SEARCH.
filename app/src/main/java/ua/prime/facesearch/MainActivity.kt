@@ -343,6 +343,10 @@ private fun PrimeFaceSearchApp() {
         when (selectedSection) {
             "home" -> HomeSection()
             "face" -> FaceSearchScreen()
+            "calibration-test" -> CalibrationTestScreen(
+                baselineConfig = calibrationConfig,
+                candidateConfig = calibrationDraft
+            )
             "search" -> SearchSection(
                 query = searchQuery,
                 onQueryChange = { searchQuery = it },
@@ -475,7 +479,7 @@ private fun PrimeFaceSearchApp() {
             "calibration" -> CalibrationSectionFull(
                 config = calibrationDraft,
                 message = calibrationMessage,
-                onTest = { selectedSection = "face" },
+                onTest = { selectedSection = "calibration-test" },
                 onConfigChange = { calibrationDraft = it },
                 onSave = {
                     runCatching {

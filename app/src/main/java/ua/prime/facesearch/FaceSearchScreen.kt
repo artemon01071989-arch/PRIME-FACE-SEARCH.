@@ -373,7 +373,8 @@ fun FaceSearchScreen() {
                         FaceSearchEngine.rankAll(
                             library,
                             analysis.faces.map { it.embedding },
-                            topK = 100
+                            topK = 100,
+                            expectedModelSha256 = CalibrationConfig.load(context.applicationContext).embeddingProfileId()
                         )
                     }
                     hits = found

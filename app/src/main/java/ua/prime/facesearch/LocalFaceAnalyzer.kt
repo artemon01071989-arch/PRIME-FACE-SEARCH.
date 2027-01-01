@@ -29,12 +29,32 @@ data class LocalFaceAnalysis(
  */
 object LocalFaceAnalyzer {
     @Volatile private var pipeline: FacePipeline? = null
+    @Volatile private var activeConfig: CalibrationConfig? = null
 
-    fun analyze(context: Context, source: Bitmap): LocalFaceAnalysis {
-        val active = pipeline ?: synchronized(this) {
-            pipeline ?: FacePipeline.create(context.applicationContext).also { pipeline = it }
+    /**
+     * Serialize inference and pipeline replacement. A changed calibration config closes the
+     * previous ONNX sessions and creates sessions with the newly selected runtime parameters.
+     */
+    @Synchronized
+    fun analyze(
+        context: Context,
+        source: Bitmap,
+        config: CalibrationConfig = CalibrationConfig.load(context)
+    ): LocalFaceAnalysis {
+        config.validate()
+        if (pipeline == null || activeConfig != config) {
+            pipeline?.close()
+            pipeline = FacePipeline.create(context.applicationContext, config)
+            activeConfig = config
         }
-        return active.process(source)
+        return checkNotNull(pipeline).process(source)
+    }
+
+    @Synchronized
+    fun resetPipeline() {
+        pipeline?.close()
+        pipeline = null
+        activeConfig = null
     }
 
     internal fun estimateArcFaceTransform(source: Array<FacePoint>): DoubleArray =

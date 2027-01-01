@@ -445,6 +445,28 @@ private fun PrimeFaceSearchApp() {
                 onRemove = { id -> galleryManager.remove(id); galleryItems = galleryManager.refresh() }
             )
             "diagnostics" -> DiagnosticsSectionFull(
+                context = context,
+                device = deviceDiag,
+                app = appDiag,
+                report = diagnosticReport,
+                isExporting = isExporting,
+                onRunDiagnostics = {
+                    deviceDiag = DiagnosticsManager.collectDevice(context)
+                    appDiag = DiagnosticsManager.collectApp(context, null)
+                },
+                onExport = {
+                    val d = deviceDiag; val a = appDiag
+                    if (d != null && a != null) {
+                        isExporting = true
+                        val text = DiagnosticExporter.toText(d, a)
+                        diagnosticReport = text
+                        val file = DiagnosticExporter.exportToFile(context, text, "diagnostic_report.txt")
+                        val intent = DiagnosticExporter.createShareIntent(context, file)
+                        context.startActivity(Intent.createChooser(intent, "Поділитися звітом"))
+                        isExporting = false
+                    }
+                }
+            )
             "calibration" -> CalibrationSectionFull(
                 config = calibrationDraft,
                 message = calibrationMessage,
@@ -472,28 +494,6 @@ private fun PrimeFaceSearchApp() {
                         putExtra(Intent.EXTRA_TEXT, calibrationDraft.toJson())
                     }
                     context.startActivity(Intent.createChooser(sendIntent, "Експортувати конфігурацію"))
-                }
-            )
-                context = context,
-                device = deviceDiag,
-                app = appDiag,
-                report = diagnosticReport,
-                isExporting = isExporting,
-                onRunDiagnostics = {
-                    deviceDiag = DiagnosticsManager.collectDevice(context)
-                    appDiag = DiagnosticsManager.collectApp(context, null)
-                },
-                onExport = {
-                    val d = deviceDiag; val a = appDiag
-                    if (d != null && a != null) {
-                        isExporting = true
-                        val text = DiagnosticExporter.toText(d, a)
-                        diagnosticReport = text
-                        val file = DiagnosticExporter.exportToFile(context, text, "diagnostic_report.txt")
-                        val intent = DiagnosticExporter.createShareIntent(context, file)
-                        context.startActivity(Intent.createChooser(intent, "Поділитися звітом"))
-                        isExporting = false
-                    }
                 }
             )
             "history" -> HistorySectionFull(entries = historyEntries, onClear = { searchHistory.clear(); historyEntries = searchHistory.entries })

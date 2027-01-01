@@ -193,7 +193,7 @@ fun FaceSearchScreen() {
                         context = context.applicationContext,
                         candidates = candidates,
                         queryEmbeddings = referenceAnalysis.faces.map { it.embedding },
-                        threshold = 0.50
+                        threshold = CalibrationConfig.load(context.applicationContext).similarityThreshold
                     )
                 }
                 onlineScanReport = report
@@ -377,7 +377,7 @@ fun FaceSearchScreen() {
                         )
                     }
                     hits = found
-                    val aboveProvisionalCutoff = found.count { it.similarity >= 0.50 }
+                    val aboveProvisionalCutoff = found.count { it.similarity >= CalibrationConfig.load(context.applicationContext).similarityThreshold }
                     status = if (found.isEmpty()) {
                         "У локальній бібліотеці немає сумісних індексованих векторів для ранжування."
                     } else {
@@ -655,7 +655,7 @@ fun FaceSearchScreen() {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(hit.photo.displayName, color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp)
                             Text(
-                                "Обличчя #${hit.face.faceIndex} · косинус ${(hit.similarity * 100).roundToInt()}% · ${if (hit.similarity >= 0.50) "вище попереднього порога" else "нижче порога — кандидат"}",
+                                "Обличчя #${hit.face.faceIndex} · косинус ${(hit.similarity * 100).roundToInt()}% · ${if (hit.similarity >= CalibrationConfig.load(context.applicationContext).similarityThreshold) "вище попереднього порога" else "нижче порога — кандидат"}",
                                 color = if (hit.similarity >= 0.50) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f),
                                 fontSize = 11.sp
                             )

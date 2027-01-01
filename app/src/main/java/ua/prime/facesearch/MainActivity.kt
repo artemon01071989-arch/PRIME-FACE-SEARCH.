@@ -475,6 +475,7 @@ private fun PrimeFaceSearchApp() {
             "calibration" -> CalibrationSectionFull(
                 config = calibrationDraft,
                 message = calibrationMessage,
+                onTest = { selectedSection = "face" },
                 onConfigChange = { calibrationDraft = it },
                 onSave = {
                     runCatching {
@@ -1019,6 +1020,7 @@ private fun SettingsSection(
 private fun CalibrationSectionFull(
     config: CalibrationConfig,
     message: String?,
+    onTest: () -> Unit,
     onConfigChange: (CalibrationConfig) -> Unit,
     onSave: () -> Unit,
     onReset: () -> Unit,
@@ -1095,6 +1097,7 @@ private fun CalibrationSectionFull(
             Text("Alignment: 5-point similarity (перевірений режим; альтернативні алгоритми ще не реалізовані).", color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f), fontSize = 11.sp)
 
             Button(onClick = onSave, modifier = Modifier.fillMaxWidth()) { Text("ЗБЕРЕГТИ Й ЗАСТОСУВАТИ") }
+            Button(onClick = onTest, modifier = Modifier.fillMaxWidth()) { Text("ПЕРЕЙТИ ДО ТЕСТУВАННЯ ФОТО") }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = onReset, modifier = Modifier.weight(1f)) { Text("СКИНУТИ") }
                 Button(onClick = onImport, modifier = Modifier.weight(1f)) { Text("ІМПОРТ JSON") }

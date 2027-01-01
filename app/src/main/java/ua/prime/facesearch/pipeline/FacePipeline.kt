@@ -7,6 +7,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Matrix
 import android.graphics.Paint
+import ua.prime.facesearch.CalibrationConfig
 import ua.prime.facesearch.FaceModelManager
 import ua.prime.facesearch.LocalFaceAnalysis
 import ua.prime.facesearch.LocalFaceMatch
@@ -66,21 +67,22 @@ class FacePipeline private constructor(
      */
     internal fun diagnoseColorSpace(source: Bitmap, landmarks: List<FacePoint>): Pair<FloatArray, FloatArray> {
         require(source.width > 0 && source.height > 0) { "Порожнє зображення." }
-        return recognizer.embed(source, landmarks, bgr = false) to
-            recognizer.embed(source, landmarks, bgr = true)
+        return recognizer.embed(source, landmarks, colorSpace = "RGB") to
+            recognizer.embed(source, landmarks, colorSpace = "BGR")
     }
 
     companion object {
-        fun create(context: android.content.Context): FacePipeline {
+        fun create(context: android.content.Context, config: CalibrationConfig = CalibrationConfig.load(context)): FacePipeline {
+            config.validate()
             val detectorFile = FaceModelManager.retinaFaceFile(context)
             val recognizerFile = FaceModelManager.arcFaceFile(context)
             check(detectorFile.isFile && recognizerFile.isFile) {
                 "Моделі RetinaFace / ArcFace не встановлені. Спочатку підготуйте моделі."
             }
             val env = OrtEnvironment.getEnvironment()
-            val detector = RetinaFaceDetector(env, detectorFile)
+            val detector = RetinaFaceDetector(env, detectorFile, config)
             return try {
-                FacePipeline(detector, ArcFaceRecognizer(env, recognizerFile))
+                FacePipeline(detector, ArcFaceRecognizer(env, recognizerFile, config))
             } catch (error: Exception) {
                 detector.close()
                 throw error
@@ -135,7 +137,17 @@ private class OrtSessionBundle(
     }
 }
 
-private fun createMobileSession(env: OrtEnvironment, model: File): OrtSessionBundle {
+private fun createMobileSession(env: OrtEnvironment, model: File, executionProvider: String): OrtSessionBundle {
+    if (executionProvider == "CPU") {
+        val cpuOptions = OrtSession.SessionOptions()
+        try {
+            cpuOptions.setIntraOpNumThreads(2)
+            return OrtSessionBundle(env.createSession(model.absolutePath, cpuOptions), cpuOptions)
+        } catch (error: Exception) {
+            cpuOptions.close()
+            throw IllegalStateException("Не вдалося запустити ONNX-модель на CPU.", error)
+        }
+    }
     val nnapiOptions = OrtSession.SessionOptions()
     try {
         nnapiOptions.setIntraOpNumThreads(2)
@@ -156,14 +168,16 @@ private fun createMobileSession(env: OrtEnvironment, model: File): OrtSessionBun
     }
 }
 
-private class RetinaFaceDetector(private val env: OrtEnvironment, model: File) : AutoCloseable {
-    private val modelSession = createMobileSession(env, model)
+private class RetinaFaceDetector(private val env: OrtEnvironment, model: File, config: CalibrationConfig) : AutoCloseable {
+    private val modelSession = createMobileSession(env, model, config.executionProvider)
     private val session = modelSession.session
     private val inputName = session.inputNames.first()
     private val inputSize = 640
     private val anchors = generateAnchors()
-    private val confidenceThreshold = 0.50f
-    private val nmsThreshold = 0.40f
+    private val confidenceThreshold = config.retinaConfidenceThreshold
+    private val nmsThreshold = config.nmsThreshold
+    private val preNmsTopK = config.preNmsTopK
+    private val maxFaces = config.maxFaces
 
     override fun close() = modelSession.close()
 
@@ -240,7 +254,7 @@ private class RetinaFaceDetector(private val env: OrtEnvironment, model: File) :
                         }
                         candidates += RetinaFaceDetection(x1, y1, x2, y2, confidence, points)
                     }
-                    return nonMaximumSuppression(candidates, nmsThreshold).take(100)
+                    return nonMaximumSuppression(candidates, nmsThreshold).take(maxFaces)
                 }
             } finally {
                 tensor.close()
@@ -283,7 +297,7 @@ private class RetinaFaceDetector(private val env: OrtEnvironment, model: File) :
         detections: List<RetinaFaceDetection>,
         threshold: Float
     ): List<RetinaFaceDetection> {
-        val sorted = detections.sortedByDescending { it.confidence }.take(5000)
+        val sorted = detections.sortedByDescending { it.confidence }.take(preNmsTopK)
         val kept = ArrayList<RetinaFaceDetection>()
         for (candidate in sorted) {
             if (kept.none { intersectionOverUnion(it, candidate) > threshold }) kept += candidate
@@ -303,14 +317,14 @@ private class RetinaFaceDetector(private val env: OrtEnvironment, model: File) :
     }
 }
 
-private class ArcFaceRecognizer(private val env: OrtEnvironment, model: File) : AutoCloseable {
-    private val modelSession = createMobileSession(env, model)
+private class ArcFaceRecognizer(private val env: OrtEnvironment, model: File, private val config: CalibrationConfig) : AutoCloseable {
+    private val modelSession = createMobileSession(env, model, config.executionProvider)
     private val session = modelSession.session
     private val inputName = session.inputNames.first()
 
     override fun close() = modelSession.close()
 
-    fun embed(source: Bitmap, landmarks: List<FacePoint>, bgr: Boolean = false): FloatArray {
+    fun embed(source: Bitmap, landmarks: List<FacePoint>, colorSpace: String = config.arcFaceColorSpace): FloatArray {
         val aligned = align(source, landmarks)
         try {
             val pixels = IntArray(112 * 112)
@@ -322,11 +336,12 @@ private class ArcFaceRecognizer(private val env: OrtEnvironment, model: File) : 
                 val red = (color shr 16) and 0xff
                 val green = (color shr 8) and 0xff
                 val blue = color and 0xff
-                val first = if (bgr) blue else red
-                val third = if (bgr) red else blue
-                input[i] = (first - 127.5f) / 127.5f
-                input[plane + i] = (green - 127.5f) / 127.5f
-                input[2 * plane + i] = (third - 127.5f) / 127.5f
+                val first = if (colorSpace == "BGR") blue else red
+                val third = if (colorSpace == "BGR") red else blue
+                val divisor = config.arcFaceNormalizationDivisor
+                input[i] = (first - 127.5f) / divisor
+                input[plane + i] = (green - 127.5f) / divisor
+                input[2 * plane + i] = (third - 127.5f) / divisor
             }
             val direct = ByteBuffer.allocateDirect(input.size * 4).order(ByteOrder.nativeOrder())
             val buffer = direct.asFloatBuffer()

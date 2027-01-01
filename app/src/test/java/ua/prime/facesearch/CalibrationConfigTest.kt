@@ -8,12 +8,12 @@ class CalibrationConfigTest {
     @Test
     fun defaultsMatchCurrentProductionPipeline() {
         val config = CalibrationConfig()
-        assertEquals(0.50f, config.retinaConfidenceThreshold)
-        assertEquals(0.50f, config.similarityThreshold)
+        assertEquals(0.50f, config.retinaConfidenceThreshold, 0.0001f)
+        assertEquals(0.50f, config.similarityThreshold, 0.0001f)
         assertEquals("RGB", config.arcFaceColorSpace)
-        assertEquals(127.5f, config.arcFaceNormalizationDivisor)
+        assertEquals(127.5f, config.arcFaceNormalizationDivisor, 0.0001f)
         assertEquals("AUTO", config.executionProvider)
-        assertEquals(0.40f, config.nmsThreshold)
+        assertEquals(0.40f, config.nmsThreshold, 0.0001f)
         assertEquals(5000, config.preNmsTopK)
         assertEquals(100, config.maxFaces)
         config.validate()

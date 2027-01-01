@@ -6,6 +6,7 @@ on:
     branches:
       - main
       - fix/ci-setup
+      - feature/prime-calibration-lab
   pull_request:
     branches:
       - main

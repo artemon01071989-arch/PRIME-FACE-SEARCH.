@@ -66,7 +66,7 @@ object EncryptedFaceEmbeddingStore {
             createdAtMillis = System.currentTimeMillis(),
             vector = vector.copyOf(),
             modelId = ACTIVE_MODEL_ID,
-            modelSha256 = FaceModelManager.getArcFaceSha256()
+            modelSha256 = CalibrationConfig.load(context).embeddingProfileId()
         )
         records += entry
         saveAll(context, records)
@@ -137,7 +137,7 @@ object EncryptedFaceEmbeddingStore {
             // Only vectors produced by the active 512-dimensional ArcFace model are searchable.
             .filter {
                 it.modelId == ACTIVE_MODEL_ID &&
-                    it.modelSha256 == FaceModelManager.getArcFaceSha256() &&
+                    it.modelSha256 == CalibrationConfig.load(context).embeddingProfileId() &&
                     it.vector.size == ARCFACE_VECTOR_LENGTH
             }
             .groupBy { it.sourceDescription }
@@ -168,7 +168,7 @@ object EncryptedFaceEmbeddingStore {
     fun countIncompatibleVectors(context: Context): Int =
         loadAll(context).count {
             it.modelId != ACTIVE_MODEL_ID ||
-                it.modelSha256 != FaceModelManager.getArcFaceSha256() ||
+                it.modelSha256 != CalibrationConfig.load(context).embeddingProfileId() ||
                 it.vector.size != ARCFACE_VECTOR_LENGTH
         }
 
@@ -179,7 +179,7 @@ object EncryptedFaceEmbeddingStore {
             .asSequence()
             .filter {
                 it.modelId == ACTIVE_MODEL_ID &&
-                    it.modelSha256 == FaceModelManager.getArcFaceSha256() &&
+                    it.modelSha256 == CalibrationConfig.load(context).embeddingProfileId() &&
                     it.vector.size == queryVector.size
             }
             .map { FaceSearchHit(it, LocalFaceAnalyzer.cosineSimilarity(queryVector, it.vector)) }
